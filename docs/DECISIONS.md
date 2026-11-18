@@ -46,6 +46,10 @@ One line per decision, newest areas last. Personal numbers are intentionally abs
 - "sem arquivo do dia UTC atual": files match but none has today's `date_utc` and more than 3 h (configurable) passed since 00:00 UTC. Attention (orange), not an error; an empty folder keeps its own state.
 - "Últimos 7 dias" means the 7 most recent UTC days that have a file, not 7 calendar days.
 
+## Price range for long prompts
+- Files have no per-call data, so a Haiku line whose average prompt is above 100k cannot be priced exactly. Instead of one (low) number the line shows a range: minimum = normal tier on all tokens (as before), maximum = long-prompt tier on all tokens (upper bound, never claimed as the estimate). Only lines with the "⚠" get a range; totals sum minimums and maximums; "%" and the calibration factor use the minimum.
+- Calibration with a range reports below / within / above the range instead of a factor, and "calibrar pelo saldo" does not scale costs for such a day.
+
 ## API tone, prefix and layout
 - The API figures use a pure `ApiBar.tone`: critical (forecast < alert days, default 3, or balance < alert balance, default 5; limit 0 disables the rule), attention (forecast < "API: previsão amarela", default 7, or balance < "API: saldo amarelo", default 10; 0 disables), ok (valid forecast above both), neutral (stale or failed read, insufficient data, no consumption, no data; never green). Colors reuse the Claude view's palette: green (`levelColor`), system yellow (as `creditsColor`), red, default text color for neutral. The menu bar label is rendered to an image, so it does accept color. The Claude balance thresholds (25/10) are separate and renamed "Saldo Claude …".
 - The menu bar prefix is "API" whenever the API view is shown (respecting "show prefix"); the Claude/YACW choice applies only to the Claude view.

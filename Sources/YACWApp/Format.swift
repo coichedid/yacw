@@ -44,6 +44,11 @@ enum Fmt {
         guard let c else { return "—" }
         return "~" + ApiFormat.money(c.usd, code: "USD") + (c.assumed ? " †" : "")
     }
+    /// "~US$ 0,40–2,01" for a line with a range; the "†" marker follows the usual rule.
+    static func estimateRange(_ lo: ApiPricing.Cost?, _ hi: ApiPricing.Cost?) -> String {
+        guard let lo, let hi else { return estimate(lo) }
+        return "~" + ApiFormat.money(lo.usd, code: "USD") + "–" + ApiFormat.money(hi.usd, code: "USD").replacingOccurrences(of: "US$", with: "").trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{00A0}"))) + ((lo.assumed || hi.assumed) ? " †" : "")
+    }
     static func ratio(_ v: Double) -> String {
         let f = NumberFormatter(); f.locale = ptBR; f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
         return f.string(from: v as NSNumber) ?? "—"

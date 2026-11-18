@@ -8,6 +8,7 @@
     "claude-haiku-5-5": {
       "input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125,
       "tier_prompt_threshold_tokens": 100000,
+      "long_prompt": { "input": 0.50, "output": 2.50, "cache_read": 0.05, "cache_write": 0.625 },
       "note": "Cache prices come from secondary sources (aipricing.guru, launch coverage of 2026-10-07); still unverified against the official page."
     }
   }

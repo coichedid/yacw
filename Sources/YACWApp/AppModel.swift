@@ -244,7 +244,11 @@ final class AppModel: ObservableObject {
     var calibrationPoints: [CalibrationPoint] {
         ConsumptionReport.calibration(days: consumptionState.days, pricing: apiPricing, snapshots: apiState.snapshots, now: Date())
     }
-    var costScale: Double { calibrateByBalance ? (calibrationPoints.first?.factor ?? 1) : 1 }
+    /// A single factor only makes sense without a price range; with a range the costs are left as estimated.
+    var costScale: Double {
+        guard calibrateByBalance, let p = calibrationPoints.first, !p.hasRange else { return 1 }
+        return p.factor
+    }
 
     /// Source switched on/off (or demo toggled): start or stop everything that belongs to it.
     private func applyApi() {

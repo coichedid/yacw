@@ -25,7 +25,7 @@ struct ConsumptionSection: View {
                 let rep = ConsumptionReport.period(days: days, pricing: model.apiPricing, scale: model.costScale)
                 dayHeader(latest, count: days.count)
                 table(rep)
-                if rep.anyPromptTierWarning { Text("⚠ " + Self.tierHint).font(.caption2).foregroundColor(.orange) }
+                if rep.anyPromptTierWarning { Text("⚠ " + Self.tierHint + ". " + Self.rangeLegend).font(.caption2).foregroundColor(.orange).fixedSize(horizontal: false, vertical: true) }
                 cacheBlock(rep)
                 calibrationBlock
                 Text("Custo estimado (tokens × preços de fontes secundárias, não verificados). † = inclui preço marcado como assumido. Acima de 100 mil tokens de prompt o Haiku tem faixa mais cara que o arquivo não permite aplicar: a estimativa pode subestimar. Modelo sem preço mostra só tokens.")
@@ -87,7 +87,7 @@ struct ConsumptionSection: View {
                     Text(l.avgPrompt.map { Fmt.tokens(Int($0.rounded())) + (l.promptTierWarning ? " ⚠" : "") } ?? "—")
                         .foregroundColor(l.promptTierWarning ? .orange : .primary).help(l.promptTierWarning ? Self.tierHint : "")
                     Text(Fmt.tokens(l.input)); Text(Fmt.tokens(l.output)); Text(Fmt.tokens(l.cacheRead)); Text(Fmt.tokens(l.cacheWrite))
-                    Text(Fmt.estimate(l.cost))
+                    Text(Fmt.estimateRange(l.cost, l.costMax))
                     Text(l.share.map { Fmt.percent($0 * 100) } ?? "—")
                 }.font(.caption.monospacedDigit())
             }
@@ -98,7 +98,7 @@ struct ConsumptionSection: View {
                     Text("\(rep.totalMessages)"); Text(rep.totalAvgPrompt.map { Fmt.tokens(Int($0.rounded())) } ?? "—")
                     Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.input })); Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.output }))
                     Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.cacheRead })); Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.cacheWrite }))
-                    Text(Fmt.estimate(.init(usd: rep.totalCost, assumed: rep.anyAssumed)) + (rep.hasUnpriced ? " +" : ""))
+                    Text(Fmt.estimateRange(.init(usd: rep.totalCost, assumed: rep.anyAssumed), rep.hasRange ? .init(usd: rep.totalCostMax, assumed: rep.anyAssumed) : nil) + (rep.hasUnpriced ? " +" : ""))
                     Text("")
                 }.font(.caption.monospacedDigit().weight(.semibold))
             }
@@ -106,7 +106,8 @@ struct ConsumptionSection: View {
         .help(rep.hasUnpriced ? "\"+\": há modelos sem preço; o total cobre só os que têm preço." : "")
     }
 
-    static let tierHint = "média por chamada acima de 100 mil: o custo estimado pode estar subestimado (faixa mais cara do modelo não aplicada)"
+    static let tierHint = "média por chamada acima de 100 mil: o custo estimado pode estar subestimado; a coluna de custo mostra uma faixa"
+    static let rangeLegend = "faixa: mínimo = faixa de preço normal; máximo = faixa acima de 100 mil aplicada a todas as chamadas. O arquivo não permite saber o valor exato. A coluna % usa o mínimo."
 
     @ViewBuilder private func cacheBlock(_ rep: PeriodReport) -> some View {
         let parts = rep.agents.compactMap { a in a.cacheHitRate.map { "\(a.agent) \(Fmt.percent($0 * 100))" } }
@@ -117,7 +118,11 @@ struct ConsumptionSection: View {
     }
 
     @ViewBuilder private var calibrationBlock: some View {
-        if let p = model.calibrationPoints.first {
+        if let p = model.calibrationPoints.first, p.hasRange {
+            let pos = p.position == .below ? "abaixo" : (p.position == .above ? "acima" : "dentro")
+            Text("Calibração (dia UTC \(p.dateUTC)): queda do saldo \(ApiFormat.money(p.spent, code: "USD")) \(pos) da faixa estimada \(ApiFormat.money(p.estimated, code: "USD"))–\(ApiFormat.money(p.estimatedMax, code: "USD")). Sem fator único por causa da faixa; custos não calibrados.")
+                .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if let p = model.calibrationPoints.first {
             Text("Calibração (dia UTC \(p.dateUTC)): estimativa ×\(Fmt.ratio(p.factor)) = queda do saldo (\(ApiFormat.money(p.spent, code: "USD")) ÷ \(ApiFormat.money(p.estimated, code: "USD"))). "
                  + (model.calibrateByBalance ? "Aplicada aos custos acima." : "Informativa: não aplicada aos valores."))
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)

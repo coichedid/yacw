@@ -7,6 +7,8 @@ public struct ApiPricing: Sendable {
         public var input, output, cacheRead, cacheWrite: Double      // USD per 1M tokens
         /// Prompt size above which the model has a pricier tier (nil = no size-based tier). Only an indication: never applied.
         public var tierPromptThreshold: Int?
+        /// Prices of the long-prompt tier (above the threshold). Used only as an upper bound, never as the estimate.
+        public var longPrompt: (input: Double, output: Double, cacheRead: Double, cacheWrite: Double)?
         public var assumedCacheRead = false, assumedCacheWrite = false, assumedInput = false, assumedOutput = false
         public init(input: Double, output: Double, cacheRead: Double, cacheWrite: Double) {
             self.input = input; self.output = output; self.cacheRead = cacheRead; self.cacheWrite = cacheWrite
@@ -39,6 +41,10 @@ public struct ApiPricing: Sendable {
                   let cr = (d["cache_read"] as? NSNumber)?.doubleValue, let cw = (d["cache_write"] as? NSNumber)?.doubleValue else { continue }
             var m = ModelPrice(input: i, output: out, cacheRead: cr, cacheWrite: cw)
             m.tierPromptThreshold = (d["tier_prompt_threshold_tokens"] as? NSNumber)?.intValue
+            if let l = d["long_prompt"] as? [String: Any], let li = (l["input"] as? NSNumber)?.doubleValue, let lo = (l["output"] as? NSNumber)?.doubleValue,
+               let lr = (l["cache_read"] as? NSNumber)?.doubleValue, let lw = (l["cache_write"] as? NSNumber)?.doubleValue {
+                m.longPrompt = (li, lo, lr, lw)
+            }
             let a = d["assumed"] as? [String: Any] ?? [:]
             m.assumedInput = a["input"] as? Bool ?? false; m.assumedOutput = a["output"] as? Bool ?? false
             m.assumedCacheRead = a["cache_read"] as? Bool ?? false; m.assumedCacheWrite = a["cache_write"] as? Bool ?? false
@@ -52,6 +58,15 @@ public struct ApiPricing: Sendable {
         /// An assumed (not published) price was applied to a non-zero token count.
         public var assumed: Bool
         public init(usd: Double, assumed: Bool) { self.usd = usd; self.assumed = assumed }
+    }
+
+    /// Upper bound: every token at the long-prompt tier. Only when the row's average prompt is above the model's threshold
+    /// (the files have no per-call data, so the true value lies between `cost` and this). nil otherwise.
+    public func costUpperBound(_ r: ConsumptionRow) -> Cost? {
+        guard let p = models[r.model], let l = p.longPrompt, let t = p.tierPromptThreshold, r.messages > 0,
+              Double(r.input + r.cacheRead + r.cacheWrite) / Double(r.messages) > Double(t) else { return nil }
+        let usd = (Double(r.input) * l.input + Double(r.output) * l.output + Double(r.cacheRead) * l.cacheRead + Double(r.cacheWrite) * l.cacheWrite) / 1e6
+        return Cost(usd: usd, assumed: cost(r)?.assumed ?? false)
     }
 
     /// Estimated cost, or nil for a model that is not in the table (only tokens are shown then).
@@ -68,6 +83,8 @@ public struct ConsumptionLine: Equatable, Sendable {
     public var agent, model: String
     public var messages, input, output, cacheRead, cacheWrite: Int
     public var cost: ApiPricing.Cost?
+    /// Upper bound (long-prompt tier on every call); set only for lines with the prompt warning. `cost` is then the lower bound.
+    public var costMax: ApiPricing.Cost?
     /// (input + cache read + cache write) / messages; nil when there are no messages.
     public var avgPrompt: Double?
     /// avgPrompt is above the model's tier threshold: the estimate may be too low (tier not applied).
@@ -91,6 +108,9 @@ public struct PeriodReport: Equatable, Sendable {
     public var lines: [ConsumptionLine] = []
     public var agents: [AgentSummary] = []
     public var totalCost: Double = 0
+    /// Sum of the upper bounds (a line without a range counts its single value).
+    public var totalCostMax: Double = 0
+    public var hasRange: Bool { lines.contains { $0.costMax != nil } }
     public var anyAssumed = false
     /// Some line has tokens but no price (unknown model): the total cost is then a floor.
     public var hasUnpriced = false
@@ -104,7 +124,13 @@ public struct PeriodReport: Equatable, Sendable {
 public struct CalibrationPoint: Equatable, Sendable {
     public var dateUTC: String
     public var spent: Double       // measured balance drop over the UTC day
-    public var estimated: Double   // tokens × price for the same day
+    public var estimated: Double   // tokens × price for the same day (lower bound when there is a range)
+    /// Upper bound of the day's estimate; equal to `estimated` when no row has a range.
+    public var estimatedMax: Double
+    public var hasRange: Bool { estimatedMax > estimated + 1e-12 }
+    public enum Position: Equatable, Sendable { case below, within, above }
+    /// Where the measured balance drop falls relative to the estimated range.
+    public var position: Position { spent < estimated ? .below : (spent > estimatedMax ? .above : .within) }
     public var factor: Double      // spent / estimated
 }
 
@@ -137,15 +163,17 @@ public enum ConsumptionReport {
         } }
         var lines = agg.values.map { r -> ConsumptionLine in
             var c = pricing.cost(r); c?.usd *= scale
+            var cm = pricing.costUpperBound(r); cm?.usd *= scale
 let avg = averagePrompt(input: r.input, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, messages: r.messages)
             return ConsumptionLine(agent: r.agent, model: r.model, messages: r.messages, input: r.input, output: r.output,
-                                   cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cost: c,
+                                   cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cost: c, costMax: cm,
                                    avgPrompt: avg, promptTierWarning: promptTierWarning(avgPrompt: avg, model: r.model, pricing: pricing), share: nil)
         }
         rep.totalMessages = lines.reduce(0) { $0 + $1.messages }
         rep.totalAvgPrompt = averagePrompt(input: lines.reduce(0) { $0 + $1.input }, cacheRead: lines.reduce(0) { $0 + $1.cacheRead },
                                            cacheWrite: lines.reduce(0) { $0 + $1.cacheWrite }, messages: rep.totalMessages)
         rep.totalCost = lines.compactMap { $0.cost?.usd }.reduce(0, +)
+        rep.totalCostMax = lines.compactMap { ($0.costMax ?? $0.cost)?.usd }.reduce(0, +)
         rep.anyAssumed = lines.contains { $0.cost?.assumed == true }
         rep.hasUnpriced = lines.contains { $0.cost == nil }
         for i in lines.indices { if let c = lines[i].cost, rep.totalCost > 0 { lines[i].share = c.usd / rep.totalCost } }
@@ -179,13 +207,14 @@ let avg = averagePrompt(input: r.input, cacheRead: r.cacheRead, cacheWrite: r.ca
             let costs = d.rows.map { pricing.cost($0) }
             guard !costs.isEmpty, !costs.contains(where: { $0 == nil }) else { continue }
             let est = costs.compactMap { $0?.usd }.reduce(0, +)
+            let estMax = d.rows.compactMap { (pricing.costUpperBound($0) ?? pricing.cost($0))?.usd }.reduce(0, +)
             let snaps = snapshots.filter { $0.ts >= start && $0.ts <= end }.sorted { $0.ts < $1.ts }
             guard let first = snaps.first, let last = snaps.last, snaps.count >= 2,
                   first.ts <= start.addingTimeInterval(tolerance), last.ts >= end.addingTimeInterval(-tolerance),
                   ApiAnalysis.segments(snaps).segments.count == 1 else { continue }
             let spent = first.value - last.value
             guard spent > 0, est >= 0.01 else { continue }
-            out.append(CalibrationPoint(dateUTC: d.dateUTC, spent: spent, estimated: est, factor: spent / est))
+            out.append(CalibrationPoint(dateUTC: d.dateUTC, spent: spent, estimated: est, estimatedMax: estMax, factor: spent / est))
         }
         return out
     }

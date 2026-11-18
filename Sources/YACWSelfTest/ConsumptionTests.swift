@@ -123,6 +123,24 @@ extension SelfTest {
         check(!ConsumptionReport.period(days: [ConsumptionDay(dateUTC: "2026-11-17", generatedAt: nil, status: nil, rows: [small])], pricing: pricing).lines[0].promptTierWarning
               && near(pricing.cost(small)?.usd, 0.0001), "api table: no warning under the threshold; the cost calculation is unchanged")
 
+        // --- price range for lines above the tier threshold -----------------------------------------------------
+        let jv = ConsumptionRow(agent: "jarvis", model: "claude-haiku-5-5", messages: 30, input: 4100, output: 4200, cacheRead: 380_300, cacheWrite: 3_170_000)
+        let jday = ConsumptionDay(dateUTC: "2026-11-17", generatedAt: nil, status: nil, rows: [jv])
+        let jmin = (4100.0 * 0.10 + 4200.0 * 0.50 + 380_300.0 * 0.01 + 3_170_000.0 * 0.125) / 1e6          // 0.402563
+        let jmax = (4100.0 * 0.50 + 4200.0 * 2.50 + 380_300.0 * 0.05 + 3_170_000.0 * 0.625) / 1e6          // 2.012815
+        let jrep = ConsumptionReport.period(days: [jday], pricing: pricing)
+        check(near(pricing.cost(jv)?.usd, jmin) && near(pricing.costUpperBound(jv)?.usd, jmax) && near(jmin, 0.402563) && near(jmax, 2.012815, 1e-9),
+              "api range: jarvis case (30 msgs, avg ~118k) = min 0.4026 / max 2.0128")
+        check(jrep.lines[0].promptTierWarning && near(jrep.lines[0].cost?.usd, jmin) && near(jrep.lines[0].costMax?.usd, jmax) && jrep.hasRange
+              && near(jrep.totalCost, jmin) && near(jrep.totalCostMax, jmax) && near(jrep.lines[0].share, 1.0), "api range: line with the warning has min and max; share uses the minimum")
+        check(pricing.costUpperBound(haiku) == nil && pricing.costUpperBound(sonnet) == nil && ConsumptionReport.period(days: [day], pricing: pricing).lines.allSatisfy { $0.costMax == nil } && !ConsumptionReport.period(days: [day], pricing: pricing).hasRange,
+              "api range: lines without the warning keep a single value")
+        let mixed = ConsumptionReport.period(days: [ConsumptionDay(dateUTC: "2026-11-17", generatedAt: nil, status: nil, rows: [jv, sonnet])], pricing: pricing)
+        let sonnetCost = pricing.cost(sonnet)!.usd
+        check(mixed.hasRange && near(mixed.totalCost, jmin + sonnetCost) && near(mixed.totalCostMax, jmax + sonnetCost), "api range: mixed total = sum of minimums and sum of maximums")
+        let scaledR = ConsumptionReport.period(days: [jday], pricing: pricing, scale: 2)
+        check(near(scaledR.lines[0].costMax?.usd, jmax * 2) && near(scaledR.totalCostMax, jmax * 2), "api range: the scale applies to both bounds")
+
         // --- calibration -------------------------------------------------------------------------------------------
         var closed = day; closed.status = "complete"; closed.dateUTC = "2026-11-16"
         let est = closed.rows.compactMap { pricing.cost($0)?.usd }.reduce(0, +)
@@ -135,6 +153,15 @@ extension SelfTest {
         check(ConsumptionReport.calibration(days: [closed], pricing: pricing, snapshots: [sn(0.1, 100), sn(12, 50), sn(13, 90), sn(23.9, 89)], now: now).isEmpty, "calibration: a recharge inside the day disables it")
         check(ConsumptionReport.calibration(days: [day], pricing: pricing, snapshots: full, now: now).isEmpty
               && ConsumptionReport.calibration(days: [closed], pricing: pricing, snapshots: full, now: ds.addingTimeInterval(20 * 3600)).isEmpty, "calibration: partial or still-open days are skipped")
+        // With a range the calibration reports where the balance drop falls instead of a single factor.
+        var bigDay = ConsumptionDay(dateUTC: "2026-11-16", generatedAt: nil, status: "complete", rows: [jv])
+        bigDay.status = "complete"
+        let bmin = jmin, bmax = jmax
+        func calAt(_ spent: Double) -> CalibrationPoint? {
+            ConsumptionReport.calibration(days: [bigDay], pricing: pricing, snapshots: [sn(0.1, 100.00), sn(12, 100.00 - spent / 2), sn(23.9, 100.00 - spent)], now: now).first
+        }
+        check(calAt(1.0)?.hasRange == true && calAt(1.0)?.position == .within && calAt(0.2)?.position == .below && calAt(3.0)?.position == .above && near(calAt(1.0)?.estimatedMax, bmax) && near(calAt(1.0)?.estimated, bmin),
+              "calibration: with a range, the drop is below / within / above the estimated range")
         let scaled = ConsumptionReport.period(days: [closed], pricing: pricing, scale: 1.12)
         check(near(scaled.totalCost, est * 1.12, 1e-9) && near(ConsumptionReport.period(days: [closed], pricing: pricing).totalCost, est, 1e-9), "calibration: applies only when a scale is passed (default off)")
     }
