@@ -39,6 +39,15 @@ enum Fmt {
         f.dateFormat = Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "EEE dd/MM HH:mm"
         return f.string(from: d)
     }
+    /// Estimated cost: always "~", "†" when an assumed (not published) price was used, "—" for an unknown model.
+    static func estimate(_ c: ApiPricing.Cost?) -> String {
+        guard let c else { return "—" }
+        return "~" + ApiFormat.money(c.usd, code: "USD") + (c.assumed ? " †" : "")
+    }
+    static func ratio(_ v: Double) -> String {
+        let f = NumberFormatter(); f.locale = ptBR; f.minimumFractionDigits = 2; f.maximumFractionDigits = 2
+        return f.string(from: v as NSNumber) ?? "—"
+    }
     static func date(_ d: Date) -> String {
         let f = DateFormatter(); f.locale = ptBR; f.dateFormat = "dd/MM/yyyy"; return f.string(from: d)
     }

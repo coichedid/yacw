@@ -23,6 +23,7 @@ A macOS menu bar app that shows how much of your Claude usage limits you have us
 - Popover: 5h and 7-day `LimitWindow` with reset time and countdown, pace projection ("exhausts ~17:21" only when it is actually likely), prepaid credit balance with configurable yellow/red thresholds, weekly share by product, cache hit rate, source status.
 - Extended panel: rankings of Claude Code / Cowork sessions (cost, recency, active duration) with title, origin and project, daily cost chart, tokens by model and project, heat map, period and origin filters, an "off-Mac activity" heuristic.
 - API source (opt-in): prepaid API credit balance of the Anthropic Console, burn rate and days-to-zero forecast computed from the app's own balance snapshots; the menu bar can alternate between the Claude view and the API view (`US$ 13,37 · ~8d`).
+- Consumption by agent and model (opt-in): reads daily consumption files that another system (OpenClaw) syncs into a folder you choose (read-only), with estimated cost, share of the day, cache hit rate per agent and an informative calibration against the balance.
 - Notifications at 50/75/90 % and when a window renews, CSV export, launch at login.
 - Demo mode with synthetic data for screenshots (`--demo`).
 
@@ -60,6 +61,9 @@ Works out of the box from local Claude Code logs (sessions, cost estimate). For 
 1. Settings > turn on "Fonte API Anthropic", click **Entrar no Console** and sign in to `platform.claude.com` in the app's own window (this login is separate from claude.ai).
 2. Type your organization id ("ID da organização"). It is stored only in this app's preferences; never paste it in public issues.
 3. Choose the read interval (default 5 min, minimum 1 min) and how the menu bar alternates (or pin one view). Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+
+### Consumption by agent (optional)
+Settings > "Consumo por agente": choose the folder where the daily consumption files land and, if needed, change the file-name pattern (default `consumption_*.md`; the content must be JSON, `schema_version` 1). The app only reads. Costs are **estimates** from an unverified price table (`pricing-api.json`); the panel flags assumed prices (†) and the days that are partial, stale or in an unknown format. The UTC day closes at 21:00 in Brasília time. Format and rules: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ### Configuring source C
 1. Settings (in the popover) > turn on "Fonte C" and click **Entrar** to sign in to claude.ai in the app's own window.

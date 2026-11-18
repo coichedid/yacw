@@ -26,6 +26,28 @@ if CommandLine.arguments.dropFirst().first == "api-balance" {
     if opt("--file") == nil && opt("--snapshots") == nil { print("uso: yacw-cli api-balance --file <resposta.json> [--snapshots <balance.jsonl>]"); exit(2) }
     exit(0)
 }
+// Offline helper for the consumption files: `api-consumption --dir <folder> --pattern <pattern>` (read-only).
+if CommandLine.arguments.dropFirst().first == "api-consumption" {
+    let args = CommandLine.arguments
+    func opt(_ n: String) -> String? { args.firstIndex(of: n).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+    guard let dir = opt("--dir") else { print("uso: yacw-cli api-consumption --dir <pasta> [--pattern consumption_*.md]"); exit(2) }
+    let svc = ConsumptionService()
+    await svc.configure(dir: dir, pattern: opt("--pattern") ?? "consumption_*.md")
+    let st = await svc.refresh()
+    let prices = (try? ApiPricing.load()) ?? ApiPricing()
+    print("pasta: \(st.availability) · dias: \(st.days.count) · formato desconhecido: \(st.unknownFormat.count) · ilegíveis: \(st.failingFiles)")
+    if let d = st.days.first {
+        let rep = ConsumptionReport.period(days: [d], pricing: prices)
+        print("dia UTC \(d.dateUTC) · \(d.isPartial ? "parcial" : "completo") · \(d.isStale(now: Date(), limit: 7200) ? "desatualizado" : "recente") · linhas ignoradas: \(d.ignoredRows)")
+        for l in rep.lines {
+            let c = l.cost.map { "~US$ \(String(format: "%.4f", $0.usd))\($0.assumed ? " †" : "")" } ?? "sem preço"
+            print("  \(l.agent) / \(l.model): in \(l.input) out \(l.output) cache-leit \(l.cacheRead) cache-escr \(l.cacheWrite) · \(c)\(l.share.map { String(format: " · %.0f%%", $0 * 100) } ?? "")")
+        }
+        for a in rep.agents { print("  cache hit \(a.agent): \(a.cacheHitRate.map { String(format: "%.1f%%", $0 * 100) } ?? "—")") }
+        print(String(format: "  total estimado: ~US$ %.4f%@", rep.totalCost, rep.hasUnpriced ? " (+ modelos sem preço)" : ""))
+    }
+    exit(0)
+}
 let pricing = try PricingTable.load()
 let index = LogIndex()
 index.refresh()

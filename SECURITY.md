@@ -10,6 +10,7 @@ YACW is read-only and has no telemetry. This document says exactly what it reads
 
 ## What the app reads
 - Claude Code logs: `~/.claude/projects`, `$CLAUDE_CONFIG_DIR/projects`, and the Claude desktop app's Cowork sandbox logs under `~/Library/Application Support/Claude/local-agent-mode-sessions`. Only token counts, model, timestamps, session id and working directory are used.
+- The consumption folder you choose in Settings (optional): files matching the name pattern are read as JSON (agent, model, token counts, dates). The app never writes, moves or deletes anything there.
 - Desktop session metadata files (`local_*.json`): only `cliSessionId` and `title` are read; prompts and everything else are ignored.
 - `~/Library/Application Support/YACW/state.json`, written by the optional statusLine script.
 

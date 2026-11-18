@@ -8,6 +8,7 @@ None of these is an official, documented API except where stated. Each can chang
 | B | Claude Code `statusLine` | % and reset of the 5h and 7-day windows | `scripts/statusline-writer.py` installed | only updates while Claude Code responds on this Mac |
 | C | Account endpoints on `claude.ai` (opt-in) | exact %, resets for the whole account, spend, prepaid balance, weekly share by product | login in the app + the endpoint URLs pasted in Settings | undocumented, can change or be restricted |
 | E | Anthropic Console credits, `platform.claude.com` (opt-in) | prepaid API credit balance, burn rate and days-to-zero from the app's own balance snapshots | separate login in the app + organization id typed in Settings | undocumented, can change or be restricted |
+| F | OpenClaw daily consumption files (local folder, opt-in) | tokens by agent and model per UTC day, estimated cost, cache hit rate, calibration against the balance | a folder chosen in Settings (read-only) | format owned by another system; file arrives via sync and can be incomplete |
 | D | Local estimate | estimated reset time of the current 5h window | A | no percentage |
 
 ## A — local logs
@@ -42,6 +43,22 @@ One call, same-origin `fetch` inside a second hidden WebView whose origin is `ht
 - **Forecast:** balance / pace (24 h, or 7 days as above) = days to zero, with the estimated date. If `next_expires_at` falls before that date the panel says the credits expire before running out.
 - Read interval: default 5 min, minimum 1 min, never two calls less than 30 s apart.
 - Not used: the Console Cost page (`/v1/organizations/analytics/cost` needs a credential injected by the page), the official Cost API (needs an Admin key, unavailable for an individual organization), monthly spend caps.
+
+## F — consumption files (OpenClaw, local folder)
+Another system (OpenClaw, on another machine) writes one daily file and syncs it to a local folder (Obsidian Sync). YACW **only reads** it; exporting and transporting are out of scope and the app never writes to that folder. Folder and file-name pattern are Settings (no folder is built in; default pattern `consumption_*.md`). The extension is `.md` for Obsidian but the **content is JSON**: files are read by content, not by extension.
+
+Format (`schema_version` 1; sample `docs/samples/openclaw-consumption.sanitized.json`): `generated_at`, `date_utc` (day in UTC), `status` (`"partial"` seen), `by_agent_model[] {agent, model, messages, input, output, cache_read, cache_write}`, `total`.
+
+Reader rules:
+- Only `schema_version` 1 is accepted; anything else is shown as "formato desconhecido", never guessed.
+- Lines whose tokens are all zero, or whose `model` does not start with `claude-` (`automation-result`, `delivery-mirror`), are ignored. `total.messages` counts those lines, so totals are recomputed from the accepted rows (token totals in the sample match).
+- The file is overwritten on every run and may arrive truncated: an unparseable file keeps the last valid copy of that file and is retried silently; only after more than 10 min of failures does the panel say so.
+- Day = `date_utc` (UTC; it closes at 21:00 in UTC-3, the panel says "dia UTC"). "Parcial" if `status` is `partial`. "Desatualizado" if `generated_at` is older than the configured limit (default 2 h) and the file can still change (partial, or the current UTC day).
+- Folder missing, empty / no matching file, or unreadable: an explicit state, no crash. The folder is re-read at most once a minute; files whose modification time did not change are not parsed again; at most the 31 newest files are considered.
+
+Estimated cost = tokens × `Sources/YACWCore/Resources/pricing-api.json` (separate from Claude Code's `pricing.json`; USD per 1M tokens; `verified: false`, prices from the OpenClaw documentation, a secondary source): Sonnet 2.00 / 10.00 / cache read 0.20 / cache write (5 min) 2.50; Haiku 0.10 / 0.50, with cache read 0.01 and write 0.125 **assumed** (0.1× and 1.25× of input, the Sonnet ratios; Haiku cache prices are not published). Limitations: above 100k prompt tokens Haiku has a pricier tier (0.50 / 2.50) that the files cannot reveal (no per-call data), so the estimate does not apply it and can be too low; cache writes are priced at the 5-minute rate; an unknown model shows tokens only. Costs are always shown with "~", and "†" when an assumed price was applied.
+
+Cache hit rate per agent = `cache_read / (input + cache_read + cache_write)`. Calibration (informative): for a closed UTC day with a complete (non-partial) file, all models priced, and balance snapshots spanning the whole day (30 min tolerance) with no recharge, `factor = measured balance drop / estimated cost`, shown as "estimativa ×1,12 = queda do saldo". It is applied to the costs only when "calibrar pelo saldo" is on (default off). The balance also drops from any other API use of the organization, so the factor is an upper-bound indicator, not a correction guaranteed to be exact.
 
 ## D — local estimate
 Start of the current 5h window = first local response after the previous window ended; end = start + 5 h. Shown only when no percentage source is available, and labelled as an estimate.

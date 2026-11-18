@@ -56,6 +56,19 @@ final class AppModel: ObservableObject {
     @Published var apiState = ApiServiceState()
     @Published var apiReport = ApiReport()
     @Published var barView: BarView = .claude
+    // MARK: Consumption files (read-only local folder; Phase B)
+    /// Folder chosen by the user (no default) and the file-name pattern; the app only reads from there.
+    @Published var consumptionDir: String { didSet { UserDefaults.standard.set(consumptionDir, forKey: "consumptionDir"); reconfigureConsumption() } }
+    @Published var consumptionPattern: String { didSet { UserDefaults.standard.set(consumptionPattern, forKey: "consumptionPattern"); reconfigureConsumption() } }
+    /// Hours after which a file that can still change (partial / current UTC day) is flagged "desatualizado".
+    @Published var consumptionStaleHours: Double { didSet { UserDefaults.standard.set(consumptionStaleHours, forKey: "consumptionStaleHours") } }
+    /// Off by default: multiplies the estimated costs by the latest balance-calibration factor.
+    @Published var calibrateByBalance: Bool { didSet { UserDefaults.standard.set(calibrateByBalance, forKey: "calibrateByBalance") } }
+    @Published var consumptionState = ConsumptionState()
+    let apiPricing: ApiPricing
+    private let consumptionService = ConsumptionService()
+    private var lastConsumptionRead: Date?
+
     private var apiService: ApiBalanceService?
     private var rotationTask: Task<Void, Never>?
 
@@ -104,6 +117,11 @@ final class AppModel: ObservableObject {
         apiAlertEnabled = u.object(forKey: "apiAlertEnabled") as? Bool ?? true
         apiAlertDays = u.object(forKey: "apiAlertDays") as? Double ?? 3
         apiAlertBalance = u.object(forKey: "apiAlertBalance") as? Double ?? 5
+        consumptionDir = u.string(forKey: "consumptionDir") ?? ""
+        consumptionPattern = u.string(forKey: "consumptionPattern") ?? "consumption_*.md"
+        consumptionStaleHours = u.object(forKey: "consumptionStaleHours") as? Double ?? 2
+        calibrateByBalance = u.bool(forKey: "calibrateByBalance")
+        apiPricing = (try? ApiPricing.load()) ?? ApiPricing()
 
         // Source C: opt-in. The transport runs a same-origin fetch inside the app's WKWebView (see WebSession).
         endpoint = UsageEndpointProvider(isEnabled: false) {
@@ -122,6 +140,7 @@ final class AppModel: ObservableObject {
         Notifier.requestAuthorization()
         if demoMode { loadDemo() } else { startPolling() }
         applyApi()
+        reconfigureConsumption()
     }
 
     private func startPolling() {
@@ -133,6 +152,7 @@ final class AppModel: ObservableObject {
                 model.state = st; model.dashboard = dash
                 await model.updateCredits(force: false)
                 await model.updateApi(force: false)
+                await model.updateConsumption(force: false)
             }
         }
     }
@@ -177,12 +197,55 @@ final class AppModel: ObservableObject {
     private func loadApiDemo() {
         let st = ApiServiceState(snapshots: DemoData.apiSnapshots())
         apiState = st; apiReport = ApiAnalysis.report(st.snapshots, now: Date()); updateBarView()
+        var c = ConsumptionState(); c.availability = .ok; c.scannedAt = Date(); c.days = DemoData.consumptionDays()
+        consumptionState = c
     }
+
+    // MARK: Consumption files
+    var consumptionConfigured: Bool { !consumptionDir.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func reconfigureConsumption() {
+        guard !demoMode else { return }
+        let d = consumptionDir, p = consumptionPattern
+        Task {
+            await consumptionService.configure(dir: d, pattern: p)
+            await updateConsumption(force: true)
+        }
+    }
+
+    /// Re-reads the folder at most once a minute (modification times keep unchanged files from being parsed again).
+    func updateConsumption(force: Bool) async {
+        guard !demoMode, consumptionConfigured else {
+            if !demoMode, !consumptionState.days.isEmpty || consumptionState.availability != .notConfigured { consumptionState = ConsumptionState() }
+            return
+        }
+        if !force, let t = lastConsumptionRead, Date().timeIntervalSince(t) < 60 { return }
+        lastConsumptionRead = Date()
+        consumptionState = await consumptionService.refresh()
+    }
+
+    func chooseConsumptionFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        panel.prompt = "Escolher"; panel.message = "Pasta com os arquivos de consumo (o YACW só lê)."
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let u = panel.url { consumptionDir = u.path }
+    }
+
+    /// Balance calibration points (informative); the newest factor is applied to the costs only when the preference is on.
+    var calibrationPoints: [CalibrationPoint] {
+        ConsumptionReport.calibration(days: consumptionState.days, pricing: apiPricing, snapshots: apiState.snapshots, now: Date())
+    }
+    var costScale: Double { calibrateByBalance ? (calibrationPoints.first?.factor ?? 1) : 1 }
 
     /// Source switched on/off (or demo toggled): start or stop everything that belongs to it.
     private func applyApi() {
         restartRotation()
-        guard apiEnabled else { apiState = ApiServiceState(); apiReport = ApiReport(); updateBarView(); return }
+        guard apiEnabled else {
+            apiState = ApiServiceState(); apiReport = ApiReport(); updateBarView()
+            if demoMode { consumptionState = ConsumptionState() }
+            return
+        }
         if demoMode { loadApiDemo(); return }
         guard let svc = apiServiceIfNeeded() else { return }
         Task { publishApi(await svc.state); await svc.reset(); await updateApi(force: true) }
@@ -286,7 +349,7 @@ final class AppModel: ObservableObject {
         Task.detached { [coordinator, history, pricing, model = self] in
             let p = await model.period, o = await model.originFilter
             let st = await coordinator.refresh(force: manual)
-            if manual { await model.updateCredits(force: true); await model.updateApi(force: true) }
+            if manual { await model.updateCredits(force: true); await model.updateApi(force: true); await model.updateConsumption(force: true) }
             let dash = Dashboard.make(state: st, history: history, pricing: pricing, period: p, origin: o)
             await MainActor.run {
                 model.state = st; model.dashboard = dash

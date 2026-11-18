@@ -8,7 +8,7 @@ macOS 14+ menu bar app (Swift 5.10, SwiftUI `MenuBarExtra`, SwiftPM, no dependen
 | `YACWCore` | Library, no SwiftUI. Parsers, pricing, aggregation, providers, coordinator, history, insights, demo data. |
 | `YACWApp` | SwiftUI app: menu bar label, popover, extended panel, login window, WebView transport. |
 | `YACWSelfTest` | The project's checks (also run by the XCTest wrapper in `Tests/`). |
-| `yacw-cli` | `selftest`, `projects`, `origins`, `status`, `compare`; prints rankings from local logs. |
+| `yacw-cli` | `selftest`, `projects`, `origins`, `status`, `compare`, `api-balance --file <response.json> [--snapshots <balance.jsonl>]`, `api-consumption --dir <folder> --pattern <pattern>`; prints rankings from local logs. |
 
 ## Data flow
 `LogIndex` (incremental reader, sources A) + providers (`UsageEndpointProvider` for C, `StatuslineProvider` for B) → `UpdateCoordinator` (backoff, caching, fallback, history, projections, alerts) → `MeterState` → `AppModel` → views. `CreditsService` handles the balance call separately. The API source (`ApiBalanceService` → `ApiSnapshotStore` JSONL → `ApiAnalysis`) is independent of the coordinator: pure functions turn the snapshots into an `ApiReport`, `ApiBar` decides the menu bar view. `Dashboard.make` precomputes everything the extended panel shows off the main thread.
@@ -19,6 +19,9 @@ statusLine ▶ B ────┼▶ UpdateCoordinator ▶ MeterState ▶ AppMode
 WebView ─▶ C ──────┘        │
                        SQLite history (180 days)
 ```
+
+## API panel
+Own window ("YACW — API"). Balance block: `ApiBalanceService` (WebView read, JSONL snapshots) → `ApiAnalysis.report` (segments, pace, forecast). Consumption block ("Por agente"): `ConsumptionService` (read-only folder scan, `ConsumptionTracker` keeps the last valid copy of each file) → `ConsumptionReport` (cost via `ApiPricing`, shares, cache hit rate, calibration against the snapshots).
 
 ## What it shows
 - **Menu bar label:** `Claude S: 64% W: 23%` (colors: green < 70, yellow 70–89, red ≥ 90), optional prefix, optional balance.

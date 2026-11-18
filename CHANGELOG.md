@@ -3,6 +3,7 @@
 ## Unreleased
 
 - API source (opt-in): prepaid credit balance from the Anthropic Console (`platform.claude.com`, undocumented endpoint), balance snapshots in `api/balance.jsonl` (90 days), recharge detection, 24 h / 7-day burn rate, days-to-zero forecast with expiry warning, "API" panel, menu bar alternation with alert pin, `yacw-cli api-balance`.
+- Consumption by agent and model (opt-in): reads the OpenClaw daily consumption files from a user-chosen folder (read-only, pattern configurable), estimated cost with a separate price table (`pricing-api.json`, unverified, Haiku cache prices assumed), cache hit rate per agent, informative calibration against the balance, `yacw-cli api-consumption`.
 
 ## 0.1.0 — unreleased
 

@@ -473,6 +473,7 @@ public enum SelfTest {
         let credBack = block { await svc.refresh(force: false, now: ct0.addingTimeInterval(400)) }
         check(credBack.failure == nil && credBack.balance?.fetchedAt == ct0.addingTimeInterval(400), "credits service: recovers after 5 min")
         try runApiChecks()
+        try runConsumptionChecks()
         print(failures == 0 ? "\nselftest: all passed" : "\nselftest: \(failures) FAILED")
         return failures == 0 ? 0 : 1
     }

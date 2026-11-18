@@ -23,6 +23,7 @@ App de barra de menu do macOS que mostra quanto dos seus limites de uso do Claud
 - Popover: janelas de 5h e 7 dias com horário e contagem regressiva de renovação, projeção de ritmo (só alerta quando o esgotamento é realmente provável), saldo de créditos pré-pagos com limiares amarelo/vermelho configuráveis, parcela da semana por produto, acerto de cache, estado das fontes.
 - Painel estendido: rankings de sessões do Claude Code / Cowork (custo, recência, duração ativa) com título, origem e projeto, gráfico de custo diário, tokens por modelo e projeto, mapa de calor, filtros de período e origem, heurística de "atividade fora deste Mac".
 - Fonte API (opcional): saldo de créditos da API no Console da Anthropic, ritmo de consumo e previsão de dias até zerar, calculados dos próprios snapshots do saldo; a barra de menu pode alternar entre a visão do Claude e a da API (`US$ 13,37 · ~8d`).
+- Consumo por agente e modelo (opcional): lê os arquivos diários de consumo que outro sistema (OpenClaw) sincroniza para uma pasta que você escolhe (somente leitura), com custo estimado, fatia do dia, acerto de cache por agente e calibração informativa contra o saldo.
 - Notificações em 50/75/90 % e na renovação, exportação CSV, iniciar no login.
 - Modo demonstração com dados sintéticos para screenshots (`--demo`).
 
@@ -60,6 +61,9 @@ Funciona de imediato com os logs locais do Claude Code (sessões, custo estimado
 1. Em Configurações, ligue "Fonte API Anthropic", clique em **Entrar no Console** e faça login em `platform.claude.com` na janela do próprio app (é um login separado do claude.ai).
 2. Digite o ID da organização. Ele fica só nas preferências do app; nunca o cole em issues públicas.
 3. Escolha o intervalo de leitura (padrão 5 min, mínimo 1 min) e como a barra de menu alterna (ou fixe uma das visões). Detalhes e ressalvas: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+
+### Consumo por agente (opcional)
+Configurações > "Consumo por agente": escolha a pasta onde caem os arquivos diários de consumo e, se preciso, mude o padrão do nome (padrão `consumption_*.md`; o conteúdo precisa ser JSON, `schema_version` 1). O app só lê. Os custos são **estimativas** de uma tabela de preços não verificada (`pricing-api.json`); o painel marca preços assumidos (†) e os dias parciais, desatualizados ou em formato desconhecido. O dia UTC fecha às 21h no horário de Brasília. Formato e regras: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ### Configurando a fonte C
 1. Em Configurações (no popover), ligue "Fonte C" e clique em **Entrar** para fazer login no claude.ai na janela do próprio app.

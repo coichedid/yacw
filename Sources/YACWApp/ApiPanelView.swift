@@ -11,19 +11,24 @@ struct ApiPanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     header
-                    if !model.apiEnabled {
-                        Text("Fonte \"API Anthropic\" desligada. Ative nas Configurações do popover e informe o ID da organização.")
+                    if !model.apiEnabled && !model.consumptionConfigured {
+                        Text("Fonte \"API Anthropic\" desligada. Ative nas Configurações do popover e informe o ID da organização. Para ver o consumo por agente, escolha também a pasta de consumo.")
                             .font(.callout).foregroundColor(.secondary)
-                    } else {
+                    }
+                    if model.apiEnabled {
                         balanceBlock(now: ctx.date)
                         Divider()
                         ApiBalanceDetails(model: model, now: ctx.date)
+                    }
+                    if model.consumptionConfigured || (model.demoMode && model.apiEnabled) {
+                        if model.apiEnabled { Divider() }
+                        ConsumptionSection(model: model, now: ctx.date)
                     }
                 }
                 .padding(16)
             }
         }
-        .frame(minWidth: 460, minHeight: 360)
+        .frame(minWidth: 640, minHeight: 420)
     }
 
     private var header: some View {

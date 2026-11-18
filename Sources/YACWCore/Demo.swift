@@ -74,3 +74,17 @@ extension DemoData {
         return out
     }
 }
+
+extension DemoData {
+    /// Synthetic OpenClaw-style consumption for the last two UTC days (demo mode only).
+    public static func consumptionDays(now: Date = Date()) -> [ConsumptionDay] {
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withFullDate]; f.timeZone = TimeZone(identifier: "UTC")
+        func rows(_ k: Double) -> [ConsumptionRow] { [
+            ConsumptionRow(agent: "agent-a", model: "claude-sonnet-5-5", messages: Int(30 * k), input: Int(12_000 * k), output: Int(9_000 * k), cacheRead: Int(600_000 * k), cacheWrite: Int(200_000 * k)),
+            ConsumptionRow(agent: "agent-a", model: "claude-haiku-5-5", messages: Int(10 * k), input: Int(1_500 * k), output: Int(3_500 * k), cacheRead: Int(40_000 * k), cacheWrite: Int(45_000 * k)),
+            ConsumptionRow(agent: "agent-b", model: "claude-haiku-5-5", messages: Int(170 * k), input: Int(48_000 * k), output: Int(70_000 * k), cacheRead: Int(8_000_000 * k), cacheWrite: Int(5_300_000 * k)),
+            ConsumptionRow(agent: "agent-c", model: "claude-demo-unpriced", messages: 3, input: 1_000, output: 400)] }
+        return [ConsumptionDay(dateUTC: f.string(from: now), generatedAt: now.addingTimeInterval(-600), status: "partial", rows: rows(1)),
+                ConsumptionDay(dateUTC: f.string(from: now.addingTimeInterval(-86400)), generatedAt: now.addingTimeInterval(-86400 + 600), status: "complete", rows: rows(1.4))]
+    }
+}

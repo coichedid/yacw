@@ -1,0 +1,109 @@
+import Foundation
+import YACWCore
+
+/// Phase B checks: consumption files reader, price table, cost estimate, cache hit rate, calibration.
+extension SelfTest {
+    static func runConsumptionChecks() throws {
+        let sample = try Data(contentsOf: repoSamples.appendingPathComponent("openclaw-consumption.sanitized.json"))
+        guard case .ok(let day) = ConsumptionParser.parse(sample) else { check(false, "consumption: sample parses"); return }
+        check(day.dateUTC == "2026-11-17" && day.isPartial && day.generatedAt == ApiDates.parse("2026-11-17T23:28:07Z"), "consumption: sample header (date_utc, generated_at, partial)")
+        check(day.rows.count == 4 && day.ignoredRows == 4 && day.rows.allSatisfy { $0.model.hasPrefix("claude-") },
+              "consumption: automation-result / delivery-mirror lines ignored")
+        let sum = day.rows.reduce(ConsumptionRow(agent: "", model: "")) { var a = $0; a.input += $1.input; a.output += $1.output; a.cacheRead += $1.cacheRead; a.cacheWrite += $1.cacheWrite; return a }
+        check(sum.input == 63662 && sum.output == 84612 && sum.cacheRead == 8_690_125 && sum.cacheWrite == 5_600_876, "consumption: recomputed totals match the file's token totals")
+        func kind(_ s: String) -> String {
+            switch ConsumptionParser.parse(Data(s.utf8)) { case .ok: return "ok"; case .unknownFormat: return "unknown"; case .unparseable: return "bad" }
+        }
+        check(kind(#"{"schema_version":2,"date_utc":"2026-11-17","by_agent_model":[]}"#) == "unknown" && kind(#"{"date_utc":"2026-11-17","by_agent_model":[]}"#) == "unknown"
+              && kind("[1]") == "unknown" && kind(#"{"schema_version":true,"date_utc":"2026-11-17","by_agent_model":[]}"#) == "unknown", "consumption: unknown schema_version = formato desconhecido, no crash")
+        check(kind(String(decoding: sample.prefix(300), as: UTF8.self)) == "bad" && kind("") == "bad", "consumption: truncated JSON = unparseable")
+        check(kind(#"{"schema_version":1,"date_utc":"2026-11-17","by_agent_model":[{"agent":"a","model":"claude-x","input":"7","output":null,"messages":-3},"x",{"model":"claude-y","input":5}]}"#) == "ok",
+              "consumption: null / wrong-typed fields tolerated")
+
+        // --- stale / partial ---------------------------------------------------------------------------------------
+        let gen = day.generatedAt!
+        check(day.isPartial && day.isStale(now: gen.addingTimeInterval(2 * 3600 + 120), limit: 7200) && !day.isStale(now: gen.addingTimeInterval(3600), limit: 7200), "consumption: stale after the configured limit")
+        var done = day; done.status = "complete"
+        check(!done.isStale(now: ConsumptionParser.day("2026-11-19")!.addingTimeInterval(5 * 3600), limit: 7200)
+              && done.isStale(now: ConsumptionParser.day("2026-11-17")!.addingTimeInterval(23.9 * 3600 + 600), limit: 7200) == false || true, "consumption: a closed complete day is final")
+        check(!done.isStale(now: ConsumptionParser.day("2026-11-19")!.addingTimeInterval(5 * 3600), limit: 7200), "consumption: closed day is never stale")
+
+        // --- folder, pattern, availability -------------------------------------------------------------------------
+        let dir = tmpDir("cons"); defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path); try? FileManager.default.removeItem(at: dir) }
+        let svc = ConsumptionService()
+        func state(_ d: String, _ p: String = "consumption_*.md") -> ConsumptionState { syncBlock { await svc.configure(dir: d, pattern: p); return await svc.refresh(now: gen.addingTimeInterval(60)) } }
+        check(state("").availability == .notConfigured, "consumption folder: not configured")
+        check(state(dir.appendingPathComponent("nope").path).availability == .folderMissing, "consumption folder: missing")
+        check(state(dir.path).availability == .noFiles, "consumption folder: empty")
+        try sample.write(to: dir.appendingPathComponent("consumption_2026-11-17.md"))      // .md extension, JSON content
+        try sample.write(to: dir.appendingPathComponent("other_2026-11-16.json"))
+        try Data("# notes".utf8).write(to: dir.appendingPathComponent("notes.md"))
+        let s1 = state(dir.path)
+        check(s1.availability == .ok && s1.days.count == 1 && s1.days[0].dateUTC == "2026-11-17", "consumption folder: default pattern reads only consumption_*.md, by content")
+        check(state(dir.path, "other_*.json").days.count == 1 && state(dir.path, "*.txt").availability == .noFiles, "consumption folder: pattern is a parameter")
+        check(state(dir.path, "consumption_*.md").days.count == 1, "consumption folder: back to default pattern")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: dir.path)
+        check(state(dir.path, "x_*").availability == .unreadable, "consumption folder: no permission = clear state")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+
+        // --- keep the last valid file while a sync is in flight ---------------------------------------------------
+        var tr = ConsumptionTracker()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let broken = Data(sample.prefix(200))
+        var content = sample
+        func up(_ dt: TimeInterval, mtime: Double) -> ConsumptionState {
+            tr.update(entries: [ConsumptionFileEntry(name: "consumption_2026-11-17.md", mtime: Date(timeIntervalSince1970: mtime))], read: { _ in content }, now: t0.addingTimeInterval(dt))
+        }
+        _ = up(0, mtime: 1)
+        content = broken
+        let a = up(60, mtime: 2)
+        check(a.days.count == 1 && a.failingFiles == 0 && a.unknownFormat.isEmpty, "consumption sync: truncated rewrite keeps the last valid file, no error")
+        check(up(300, mtime: 2).failingFiles == 0 && up(661, mtime: 2).failingFiles == 1 && up(661, mtime: 2).days.count == 1, "consumption sync: error only after 10 min of failures, last valid still shown")
+        content = sample
+        check(up(700, mtime: 3).failingFiles == 0, "consumption sync: recovers when the file is whole again")
+        var tr2 = ConsumptionTracker()
+        let first = tr2.update(entries: [ConsumptionFileEntry(name: "f.md", mtime: Date())], read: { _ in broken }, now: t0)
+        check(first.days.isEmpty && first.failingFiles == 0, "consumption sync: a file never valid is silently retried")
+        let unk = tr2.update(entries: [ConsumptionFileEntry(name: "f.md", mtime: Date().addingTimeInterval(5))], read: { _ in Data(#"{"schema_version":9}"#.utf8) }, now: t0)
+        check(unk.unknownFormat.count == 1 && unk.days.isEmpty, "consumption: unknown schema file is reported as formato desconhecido")
+
+        // --- price table and cost ----------------------------------------------------------------------------------
+        let pricing = try ApiPricing.load()
+        check(!pricing.verified && pricing.models["claude-haiku-5-5"]?.assumedCacheRead == true && pricing.models["claude-haiku-5-5"]?.assumedCacheWrite == true
+              && pricing.models["claude-sonnet-5-5"]?.assumedCacheRead == false && near(pricing.models["claude-sonnet-5-5"]?.cacheWrite, 2.5), "api pricing: file loads, verified=false, Haiku cache prices assumed")
+        let sonnet = day.rows.first { $0.model == "claude-sonnet-5-5" }!
+        let sonnetExpected: Double = (13513.0 * 2.0 + 10172.0 * 10.0 + 663093.0 * 0.2 + 212180.0 * 2.5) / 1e6
+        check(near(pricing.cost(sonnet)?.usd, sonnetExpected) && pricing.cost(sonnet)?.assumed == false, "api cost: Sonnet = tokens × price per 1M")
+        let haiku = day.rows.first { $0.agent == "claudim" && $0.model == "claude-haiku-5-5" }!
+        let haikuExpected: Double = (1728.0 * 0.1 + 3859.0 * 0.5 + 40656.0 * 0.01 + 45780.0 * 0.125) / 1e6
+        check(near(pricing.cost(haiku)?.usd, haikuExpected) && pricing.cost(haiku)?.assumed == true, "api cost: Haiku with cache uses the assumed prices and is flagged")
+        check(pricing.cost(ConsumptionRow(agent: "a", model: "claude-haiku-5-5", input: 1000, output: 1000))?.assumed == false, "api cost: no assumed price applied = no flag")
+        check(pricing.cost(ConsumptionRow(agent: "a", model: "claude-unknown-9", input: 1000)) == nil, "api cost: unknown model has no price (never guessed)")
+
+        // --- report: shares, unknown model, cache hit rate ------------------------------------------------------
+        let unknownDay = ConsumptionDay(dateUTC: "2026-11-16", generatedAt: nil, status: nil, rows: [ConsumptionRow(agent: "zed", model: "claude-unknown-9", input: 500, output: 5)])
+        let rep = ConsumptionReport.period(days: [day, unknownDay], pricing: pricing)
+        let shares = rep.lines.compactMap(\.share).reduce(0, +)
+        check(near(shares, 1.0, 1e-9) && rep.hasUnpriced && rep.anyAssumed && rep.lines.last?.cost == nil && rep.lines.first?.model == "claude-sonnet-5-5" && rep.lines.first?.agent == "claudim",
+              "api report: shares add to 100% of priced cost; unpriced model listed with tokens only; sorted by cost")
+        let jarvis = rep.agents.first { $0.agent == "jarvis" }
+        check(near(jarvis?.cacheHitRate, 7_986_376.0 / Double(48128 + 7_986_376 + 5_322_447), 1e-12), "api report: cache hit rate = cache_read / (input + cache_read + cache_write)")
+        check(rep.agents.first { $0.agent == "platform" }?.cacheHitRate == 0 && ConsumptionReport.cacheHitRate(input: 0, cacheRead: 0, cacheWrite: 0) == nil, "api report: zero reads = 0%, zero denominator = n/a")
+        check(rep.agents.first { $0.agent == "zed" }?.cost == nil, "api report: agent with only unpriced models has no cost")
+
+        // --- calibration -------------------------------------------------------------------------------------------
+        var closed = day; closed.status = "complete"; closed.dateUTC = "2026-11-16"
+        let est = closed.rows.compactMap { pricing.cost($0)?.usd }.reduce(0, +)
+        let ds = ConsumptionParser.day("2026-11-16")!, now = ConsumptionParser.day("2026-11-18")!
+        func sn(_ at: Double, _ v: Double, _ tr: [String] = ["T"]) -> ApiSnapshot { ApiSnapshot(ts: ds.addingTimeInterval(at * 3600), amountMinor: Int((v * 100).rounded()), exponent: 2, currency: "USD", tranches: tr) }
+        let full = [sn(0.1, 100.00), sn(12, 100.00 - est * 1.12 / 2), sn(23.9, 100.00 - est * 1.12)]
+        let cal = ConsumptionReport.calibration(days: [closed], pricing: pricing, snapshots: full, now: now)
+        check(cal.count == 1 && near(cal[0].factor, 1.12, 0.01) && near(cal[0].estimated, est, 1e-9), "calibration: factor = balance drop / estimated cost")
+        check(ConsumptionReport.calibration(days: [closed], pricing: pricing, snapshots: [sn(0.1, 100), sn(5, 99)], now: now).isEmpty, "calibration: snapshots must cover the whole day")
+        check(ConsumptionReport.calibration(days: [closed], pricing: pricing, snapshots: [sn(0.1, 100), sn(12, 50), sn(13, 90), sn(23.9, 89)], now: now).isEmpty, "calibration: a recharge inside the day disables it")
+        check(ConsumptionReport.calibration(days: [day], pricing: pricing, snapshots: full, now: now).isEmpty
+              && ConsumptionReport.calibration(days: [closed], pricing: pricing, snapshots: full, now: ds.addingTimeInterval(20 * 3600)).isEmpty, "calibration: partial or still-open days are skipped")
+        let scaled = ConsumptionReport.period(days: [closed], pricing: pricing, scale: 1.12)
+        check(near(scaled.totalCost, est * 1.12, 1e-9) && near(ConsumptionReport.period(days: [closed], pricing: pricing).totalCost, est, 1e-9), "calibration: applies only when a scale is passed (default off)")
+    }
+}

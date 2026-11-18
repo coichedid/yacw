@@ -273,6 +273,22 @@ struct PopoverView: View {
         .padding(.leading, 12)
     }
 
+    /// Folder of the daily consumption files (read-only) and how they are read.
+    @ViewBuilder private var consumptionSettings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Consumo por agente (arquivos locais, somente leitura)").font(.caption.weight(.semibold))
+            HStack {
+                TextField("Pasta com os arquivos de consumo", text: $model.consumptionDir).textFieldStyle(.roundedBorder).font(.caption)
+                Button("Escolher…") { model.chooseConsumptionFolder() }.controlSize(.small)
+            }
+            TextField("Padrão do nome (ex.: consumption_*.md)", text: $model.consumptionPattern).textFieldStyle(.roundedBorder).font(.caption)
+            Stepper("Desatualizado após \(Int(model.consumptionStaleHours)) h", value: $model.consumptionStaleHours, in: 1...48).font(.caption)
+            Toggle("Calibrar custos pelo saldo", isOn: $model.calibrateByBalance).font(.caption)
+            Button("Abrir painel da API") { openWindow(id: "api"); NSApp.activate(ignoringOtherApps: true) }.controlSize(.small)
+        }
+        .padding(.top, 2)
+    }
+
     private func openLogin() { openWindow(id: "login"); NSApp.activate(ignoringOtherApps: true) }
 
     private func footer(now: Date) -> some View {
@@ -298,6 +314,7 @@ struct PopoverView: View {
                     if model.apiEnabled {
                         apiSettings
                     }
+                    consumptionSettings
                     Toggle("Modo demonstração (dados fictícios, sem rede)", isOn: $model.demoMode).font(.caption)
                     Toggle("Mostrar prefixo na barra de menu", isOn: $model.showPrefix).font(.caption)
                     if model.showPrefix {

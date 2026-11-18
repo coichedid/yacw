@@ -35,6 +35,16 @@ One line per decision, newest areas last. Personal numbers are intentionally abs
 - Menu bar alternation uses wall-clock slots (`floor(now / interval)` parity), so it is a pure function. The alert (forecast below N days or balance below a limit; 0 disables a rule) pins the API view in *auto* mode; an explicit pin chosen by the user always wins. With the source off nothing runs: no timer, no network, no file access.
 - Failures never zero the balance: the last known value stays, marked stale (`⚠` in the bar, "desatualizado desde HH:MM" in the panel).
 
+## Consumption files (source F)
+- OpenClaw consumption files are read from a **user-chosen folder** with a **user-set name pattern** (default `consumption_*.md`); nothing is hard-coded and the app never writes there. The `.md` extension is Obsidian's; content is JSON and is read as such.
+- Totals are recomputed from accepted rows (model starts with `claude-`, some token > 0) because the file's `total.messages` includes ignored lines.
+- A truncated / mid-sync file keeps the last valid copy of the same file and is retried; the panel complains only after 10 min of failures. A valid JSON with another `schema_version` is "formato desconhecido" (no old copy is kept for it).
+- "Desatualizado" applies only to files that can still change (partial, or the current UTC day); a closed complete day is final no matter how old `generated_at` is. The limit is configurable (default 2 h).
+- Prices live in a separate `pricing-api.json` (`verified: false`, secondary source). Haiku cache prices are **assumed** at the Sonnet ratios (0.1× read, 1.25× write); the cost is flagged "†" when an assumed price touches a non-zero token count. Haiku's >100k-prompt tier is not applied (no per-call data) and is documented as a possible underestimate. Unknown models never get a price.
+- Calibration factor = balance drop / estimated cost on closed, complete, fully covered, recharge-free UTC days; shown as information and applied only if the user turns "calibrar pelo saldo" on (default off). The newest calibrated day's factor is the one applied.
+- The folder is polled (at most once a minute, from the existing refresh cycle) instead of watched with file-system events: simpler, and sync tools often replace files in ways that make events unreliable. Modification time avoids re-parsing unchanged files.
+- "Últimos 7 dias" means the 7 most recent UTC days that have a file, not 7 calendar days.
+
 ## Projection and alerts
 - 5h window: pace averaged over the last 30 min of samples (window younger than 30 min: average since the start); hidden before 15 min of window; orange only when exhaustion falls before the reset **and** usage is above 20 %, otherwise the pace is shown in gray.
 - 7-day window: pace averaged over 24 h (or since the reset if younger); hidden before 12 h of window; alert only if exhaustion falls before the reset.

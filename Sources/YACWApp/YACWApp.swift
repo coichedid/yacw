@@ -8,7 +8,7 @@ struct YACWApp: App {
     init() {
         // `YACW --check-resources`: verifies the bundled resources load (used by scripts/check-bundle.sh), then exits.
         if CommandLine.arguments.contains("--check-resources") {
-            let ok = (try? PricingTable.load())?.models.isEmpty == false
+            let ok = (try? PricingTable.load())?.models.isEmpty == false && (try? ApiPricing.load())?.models.isEmpty == false
             print(ok ? "resources ok" : "resources MISSING")
             exit(ok ? 0 : 1)
         }
