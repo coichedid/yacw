@@ -53,6 +53,11 @@ final class AppModel: ObservableObject {
     @Published var apiAlertEnabled: Bool { didSet { UserDefaults.standard.set(apiAlertEnabled, forKey: "apiAlertEnabled"); updateBarView() } }
     @Published var apiAlertDays: Double { didSet { UserDefaults.standard.set(apiAlertDays, forKey: "apiAlertDays"); updateBarView() } }
     @Published var apiAlertBalance: Double { didSet { UserDefaults.standard.set(apiAlertBalance, forKey: "apiAlertBalance"); updateBarView() } }
+    /// Yellow ("atenção") limits of the API figures; independent of the Claude balance thresholds. 0 disables a rule.
+    @Published var apiYellowDays: Double { didSet { UserDefaults.standard.set(apiYellowDays, forKey: "apiYellowDays") } }
+    @Published var apiYellowBalance: Double { didSet { UserDefaults.standard.set(apiYellowBalance, forKey: "apiYellowBalance") } }
+    /// Hours after 00:00 UTC without a file of the current UTC day before the panel warns (default 3).
+    @Published var consumptionMissingHours: Double { didSet { UserDefaults.standard.set(consumptionMissingHours, forKey: "consumptionMissingHours") } }
     @Published var apiState = ApiServiceState()
     @Published var apiReport = ApiReport()
     @Published var barView: BarView = .claude
@@ -117,6 +122,9 @@ final class AppModel: ObservableObject {
         apiAlertEnabled = u.object(forKey: "apiAlertEnabled") as? Bool ?? true
         apiAlertDays = u.object(forKey: "apiAlertDays") as? Double ?? 3
         apiAlertBalance = u.object(forKey: "apiAlertBalance") as? Double ?? 5
+        apiYellowDays = u.object(forKey: "apiYellowDays") as? Double ?? 7
+        apiYellowBalance = u.object(forKey: "apiYellowBalance") as? Double ?? 10
+        consumptionMissingHours = u.object(forKey: "consumptionMissingHours") as? Double ?? 3
         consumptionDir = u.string(forKey: "consumptionDir") ?? ""
         consumptionPattern = u.string(forKey: "consumptionPattern") ?? "consumption_*.md"
         consumptionStaleHours = u.object(forKey: "consumptionStaleHours") as? Double ?? 2
@@ -276,6 +284,22 @@ final class AppModel: ObservableObject {
         return Date().timeIntervalSince(t) > Double(apiIntervalMin) * 60 * 3
     }
 
+    /// Tone of the API figures (pure `ApiBar.tone`); the colors are the ones the Claude view already uses.
+    var apiTone: ApiTone {
+        ApiBar.tone(apiReport, stale: apiStale,
+                    limits: ApiToneLimits(criticalDays: apiAlertDays, criticalBalance: apiAlertBalance, attentionDays: apiYellowDays, attentionBalance: apiYellowBalance))
+    }
+
+    /// green = `levelColor` ok, yellow = `creditsColor` yellow (system yellow), red; neutral = default text color (never green).
+    func toneColor(_ t: ApiTone) -> Color {
+        switch t {
+        case .ok: return .green
+        case .attention: return Color(nsColor: .systemYellow)
+        case .critical: return .red
+        case .neutral: return .primary
+        }
+    }
+
     var apiAlertActive: Bool { apiEnabled && apiAlertEnabled && ApiBar.alert(apiReport, days: apiAlertDays, balance: apiAlertBalance) }
 
     func updateBarView() {
@@ -401,15 +425,17 @@ final class AppModel: ObservableObject {
     /// Label for the menu bar: "S 42% · W 18%", or an estimate when no percentage exists.
     var labelParts: [(String, Color)] {
         if apiEnabled, barView == .api, apiReport.balance != nil {
-            let c: Color = apiAlertActive ? .red : (apiStale ? .orange : .primary)
-            return [(ApiBar.text(apiReport, stale: apiStale), c)]
+            // The label is rendered to an image, so it takes color (same as the Claude view).
+            let gray = Color(white: 0.62)
+            return ApiBar.apiParts(apiReport, stale: apiStale, tone: apiTone, showPrefix: showPrefix).map { ($0.text, $0.tone.map(toneColor) ?? gray) }
         }
         let ns = state.snapshot?.notStarted ?? []
         let s = state.snapshot?.fiveHour ?? (ns.contains(.fiveHour) ? LimitWindow(kind: .fiveHour, usedPercent: 0, resetsAt: .distantFuture) : nil)
         let w = state.snapshot?.sevenDay ?? (ns.contains(.sevenDay) ? LimitWindow(kind: .sevenDay, usedPercent: 0, resetsAt: .distantFuture) : nil)
         // Mid-gray reads on both light and dark menu bars (the label is rendered to a fixed, non-template image).
         let gray = Color(white: 0.62)
-        let prefix: [(String, Color)] = showPrefix ? [(prefixName + " ", gray)] : []
+        let pfx = ApiBar.prefix(view: .claude, showPrefix: showPrefix, claudeName: prefixName)
+        let prefix: [(String, Color)] = pfx.isEmpty ? [] : [(pfx, gray)]
         if s == nil && w == nil {
             if let e = state.estimatedWindow { return prefix + [("S ~\(Fmt.time(e.end))", gray)] }
             return prefix + [("S: — W: —", gray)]

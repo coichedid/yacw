@@ -127,6 +127,18 @@ public struct ConsumptionState: Equatable, Sendable {
     public init() {}
 }
 
+extension ConsumptionState {
+    /// Files exist (some match the pattern) but none has today's UTC date, and more than `afterHours` have passed since 00:00 UTC.
+    /// An attention state, not an error. An empty folder keeps its own state (`noFiles`).
+    public func missingTodayFile(now: Date, afterHours: Double) -> Bool {
+        guard availability == .ok else { return false }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withFullDate]; f.timeZone = TimeZone(identifier: "UTC")
+        let today = f.string(from: now)
+        guard let start = ConsumptionParser.day(today) else { return false }
+        return now.timeIntervalSince(start) > afterHours * 3600 && !days.contains { $0.dateUTC == today }
+    }
+}
+
 /// Keeps the last valid copy of each file. A truncated / unparseable file (Obsidian Sync mid-write) is retried silently and
 /// only reported once it has been failing for longer than `failGrace` (10 min).
 public struct ConsumptionTracker: Sendable {

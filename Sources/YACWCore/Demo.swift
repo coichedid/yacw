@@ -61,14 +61,14 @@ public enum DemoData {
 }
 
 extension DemoData {
-    /// Synthetic balance history for the API source in demo mode: a recharge 5 days ago, then ~US$ 1.60/day.
+    /// Synthetic balance history for the API source in demo mode: a recharge 5 days ago, then ~US$ 2.40/day, ending at US$ 12.00 (~5 days: "attention" tone).
     public static func apiSnapshots(now: Date = Date()) -> [ApiSnapshot] {
         var out: [ApiSnapshot] = []
         let start = now.addingTimeInterval(-5 * 86400)
-        let sigs = ["2026-01-01T00:00:00Z|2000"]
+        let sigs = ["2026-01-01T00:00:00Z|2400"]
         for i in 0...40 {
             let t = start.addingTimeInterval(Double(i) * 3 * 3600)
-            out.append(ApiSnapshot(ts: t, amountMinor: 2000 - i * 20, exponent: 2, currency: "USD", tranches: sigs,
+            out.append(ApiSnapshot(ts: t, amountMinor: 2400 - i * 30, exponent: 2, currency: "USD", tranches: sigs,
                                    nextExpiresAt: now.addingTimeInterval(300 * 86400)))
         }
         return out

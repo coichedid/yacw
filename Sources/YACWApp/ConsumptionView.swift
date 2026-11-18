@@ -27,7 +27,7 @@ struct ConsumptionSection: View {
                 table(rep)
                 cacheBlock(rep)
                 calibrationBlock
-                Text("Custo estimado (tokens × preços da documentação do OpenClaw, fonte secundária, não verificados). † = inclui preço assumido (cache do Haiku não é publicado). Acima de 100 mil tokens de prompt o Haiku tem faixa mais cara que o arquivo não permite aplicar: a estimativa pode subestimar. Modelo sem preço mostra só tokens.")
+                Text("Custo estimado (tokens × preços de fontes secundárias, não verificados). † = inclui preço marcado como assumido. Acima de 100 mil tokens de prompt o Haiku tem faixa mais cara que o arquivo não permite aplicar: a estimativa pode subestimar. Modelo sem preço mostra só tokens.")
                     .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -40,6 +40,9 @@ struct ConsumptionSection: View {
         case .unreadable: Text("Sem permissão para ler a pasta de consumo.").font(.caption).foregroundColor(.orange)
         case .noFiles: Text("Nenhum arquivo corresponde a \"\(model.consumptionPattern)\" nesta pasta.").font(.caption).foregroundColor(.orange)
         case .ok: EmptyView()
+        }
+        if st.missingTodayFile(now: now, afterHours: model.consumptionMissingHours) {
+            Text("sem arquivo do dia UTC atual (mais de \(Int(model.consumptionMissingHours)) h desde 00:00 UTC)").font(.caption).foregroundColor(.orange)
         }
         if !st.unknownFormat.isEmpty {
             Text("Formato desconhecido em \(st.unknownFormat.count) arquivo(s): só schema_version 1 é aceito (\(st.unknownFormat[0])).").font(.caption).foregroundColor(.red)

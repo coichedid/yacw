@@ -51,7 +51,7 @@ struct ApiPanelView: View {
             Spacer()
             if let b = r.balance, let c = r.currency {
                 Text(ApiFormat.money(b, code: c)).font(.largeTitle.monospacedDigit().weight(.semibold))
-                    .foregroundColor(model.apiAlertActive ? .red : .primary)
+                    .foregroundColor(model.toneColor(model.apiTone))
             } else {
                 Text("indisponível").foregroundColor(.secondary)
             }
@@ -100,7 +100,7 @@ struct ApiBalanceDetails: View {
             row("Gasto em 24 h", spentText(r.spent(.hours24), cur))
             row("Gasto em 7 dias", spentText(r.spent(.days7), cur))
             row("Ritmo", r.ratePerDay.map { "\(ApiFormat.money($0, code: cur))/dia" + (r.basis == .days7 ? " (média de 7 dias)" : " (média de 24 h)") } ?? "—")
-            row("Previsão", forecastText(r))
+            row("Previsão", forecastText(r), color: r.daysLeft != nil ? model.toneColor(model.apiTone) : .secondary)
             if r.expiresBeforeDepletion, let e = r.nextExpiresAt {
                 Text("Os créditos expiram em \(Fmt.date(e)), antes de acabarem.").font(.caption).foregroundColor(.orange)
             }
@@ -131,10 +131,10 @@ struct ApiBalanceDetails: View {
         return "\(r.recharges.count) · última \(Fmt.date(last.at))"
     }
 
-    private func row(_ k: String, _ v: String) -> some View {
+    private func row(_ k: String, _ v: String, color: Color = .secondary) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(k).font(.subheadline); Spacer()
-            Text(v).font(.subheadline.monospacedDigit()).foregroundColor(.secondary).multilineTextAlignment(.trailing)
+            Text(v).font(.subheadline.monospacedDigit()).foregroundColor(color).multilineTextAlignment(.trailing)
         }
     }
 }

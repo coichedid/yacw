@@ -59,11 +59,11 @@ Works out of the box from local Claude Code logs (sessions, cost estimate). For 
 
 ### Configuring the API source
 1. Settings > turn on "Fonte API Anthropic", click **Entrar no Console** and sign in to `platform.claude.com` in the app's own window (this login is separate from claude.ai).
-2. Type your organization id ("ID da organização"). It is stored only in this app's preferences; never paste it in public issues.
+2. Type your organization id ("ID da organização"). To find it: open the Console, go to Billing, open your browser's developer tools (Network tab) and look at the requests to `https://platform.claude.com/api/organizations/<id>/…`; the id is the part after `organizations/`. It is stored only in this app's preferences; never paste it in public issues. The endpoint is undocumented and can change without notice.
 3. Choose the read interval (default 5 min, minimum 1 min) and how the menu bar alternates (or pin one view). Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ### Consumption by agent (optional)
-Settings > "Consumo por agente": choose the folder where the daily consumption files land and, if needed, change the file-name pattern (default `consumption_*.md`; the content must be JSON, `schema_version` 1). The app only reads. Costs are **estimates** from an unverified price table (`pricing-api.json`); the panel flags assumed prices (†) and the days that are partial, stale or in an unknown format. The UTC day closes at 21:00 in Brasília time. Format and rules: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+Settings > "Consumo por agente": choose the folder where the daily consumption files land and, if needed, change the file-name pattern (default `consumption_*.md`; the content must be JSON, `schema_version` 1). The app only reads. Costs are **estimates** from an unverified price table (`pricing-api.json`); the panel flags the days that are partial, stale or in an unknown format. The UTC day closes at 21:00 in Brasília time. Format and rules: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ### Configuring source C
 1. Settings (in the popover) > turn on "Fonte C" and click **Entrar** to sign in to claude.ai in the app's own window.

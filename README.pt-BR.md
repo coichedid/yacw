@@ -59,11 +59,11 @@ Funciona de imediato com os logs locais do Claude Code (sessões, custo estimado
 
 ### Configurando a fonte API
 1. Em Configurações, ligue "Fonte API Anthropic", clique em **Entrar no Console** e faça login em `platform.claude.com` na janela do próprio app (é um login separado do claude.ai).
-2. Digite o ID da organização. Ele fica só nas preferências do app; nunca o cole em issues públicas.
+2. Digite o ID da organização. Para achá-lo: abra o Console, vá em Billing, abra as ferramentas do navegador (aba Rede) e olhe as chamadas para `https://platform.claude.com/api/organizations/<id>/…`; o ID é o trecho depois de `organizations/`. Ele fica só nas preferências do app; nunca o cole em issues públicas. O endpoint não é documentado e pode mudar sem aviso.
 3. Escolha o intervalo de leitura (padrão 5 min, mínimo 1 min) e como a barra de menu alterna (ou fixe uma das visões). Detalhes e ressalvas: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ### Consumo por agente (opcional)
-Configurações > "Consumo por agente": escolha a pasta onde caem os arquivos diários de consumo e, se preciso, mude o padrão do nome (padrão `consumption_*.md`; o conteúdo precisa ser JSON, `schema_version` 1). O app só lê. Os custos são **estimativas** de uma tabela de preços não verificada (`pricing-api.json`); o painel marca preços assumidos (†) e os dias parciais, desatualizados ou em formato desconhecido. O dia UTC fecha às 21h no horário de Brasília. Formato e regras: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+Configurações > "Consumo por agente": escolha a pasta onde caem os arquivos diários de consumo e, se preciso, mude o padrão do nome (padrão `consumption_*.md`; o conteúdo precisa ser JSON, `schema_version` 1). O app só lê. Os custos são **estimativas** de uma tabela de preços não verificada (`pricing-api.json`); o painel marca os dias parciais, desatualizados ou em formato desconhecido. O dia UTC fecha às 21h no horário de Brasília. Formato e regras: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
 
 ### Configurando a fonte C
 1. Em Configurações (no popover), ligue "Fonte C" e clique em **Entrar** para fazer login no claude.ai na janela do próprio app.

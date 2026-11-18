@@ -5,11 +5,20 @@ struct PopoverView: View {
     @ObservedObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
     @State private var showSettings = false
+    @State private var showApiSettings = false
+    @State private var contentHeight: CGFloat = 0
+
+    /// Visible screen area minus room for the header, the fixed bottom buttons and a margin.
+    private var maxScrollHeight: CGFloat {
+        max(240, (NSScreen.main?.visibleFrame.height ?? 800) - 260)
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             VStack(alignment: .leading, spacing: 12) {
                 header
+                ScrollView(.vertical, showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 12) {
                 endpointBlock(now: ctx.date)
                 if let s = model.state.snapshot, s.fiveHour != nil || s.sevenDay != nil || !s.notStarted.isEmpty {
                     if let w = s.fiveHour { meter("Limite de 5h", w, projection: model.state.projection5h, now: ctx.date) }
@@ -31,7 +40,15 @@ struct PopoverView: View {
                 row("Fora deste Mac (24h)", offMacText)
                     .help("Heurística: salto de % maior que o custo local explica. Só com a fonte C, que vê o uso da conta toda.")
                 Divider()
-                footer(now: ctx.date)
+                settingsBlock
+                    }
+                    .background(GeometryReader { g in Color.clear.preference(key: PopoverHeightKey.self, value: g.size.height) })
+                }
+                // Natural height when the content fits; otherwise capped by the screen, and the content scrolls.
+                .frame(height: contentHeight > 0 ? min(contentHeight, maxScrollHeight) : maxScrollHeight)
+                .onPreferenceChange(PopoverHeightKey.self) { contentHeight = $0 }
+                Divider()
+                bottomBar(now: ctx.date)
             }
             .padding(14)
             .frame(width: 350)
@@ -44,7 +61,7 @@ struct PopoverView: View {
     @ViewBuilder private func creditsBlock(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
-                Text("Saldo").font(.subheadline)
+                Text("Saldo Claude").font(.subheadline)
                 Spacer()
                 if let b = model.credits.balance {
                     Text(Fmt.money(b.amount, code: b.currency)).font(.title2.monospacedDigit().weight(.semibold))
@@ -74,7 +91,7 @@ struct PopoverView: View {
                 Spacer()
                 if let b = model.apiReport.balance, let c = model.apiReport.currency {
                     Text(ApiBar.text(model.apiReport, stale: model.apiStale)).font(.subheadline.monospacedDigit().weight(.semibold))
-                        .foregroundColor(model.apiAlertActive ? .red : .primary).help(ApiFormat.money(b, code: c))
+                        .foregroundColor(model.toneColor(model.apiTone)).help(ApiFormat.money(b, code: c))
                 } else {
                     Text("indisponível").font(.subheadline).foregroundColor(.secondary)
                 }
@@ -263,12 +280,12 @@ struct PopoverView: View {
             if model.barPin == .auto {
                 Stepper("Alternar a cada \(model.barRotationSeconds) s", value: $model.barRotationSeconds, in: 2...60).font(.caption)
             }
-            Toggle("Alerta: fixar a barra na API", isOn: $model.apiAlertEnabled).font(.caption)
-            if model.apiAlertEnabled {
-                Stepper("…se a previsão for menor que \(Int(model.apiAlertDays)) dias", value: $model.apiAlertDays, in: 0...60).font(.caption)
-                Stepper("…ou o saldo menor que \(Int(model.apiAlertBalance))", value: $model.apiAlertBalance, in: 0...1000, step: 1).font(.caption)
-                Text("0 desliga a regra correspondente.").font(.caption2).foregroundColor(.secondary)
-            }
+            Toggle("API: alerta fixa a barra na API", isOn: $model.apiAlertEnabled).font(.caption)
+            Stepper("API: crítico (vermelho) se a previsão < \(Int(model.apiAlertDays)) dias", value: $model.apiAlertDays, in: 0...60).font(.caption)
+            Stepper("API: crítico (vermelho) se o saldo < \(Int(model.apiAlertBalance))", value: $model.apiAlertBalance, in: 0...1000, step: 1).font(.caption)
+            Stepper("API: previsão amarela abaixo de \(Int(model.apiYellowDays)) dias", value: $model.apiYellowDays, in: 0...60).font(.caption)
+            Stepper("API: saldo amarelo abaixo de \(Int(model.apiYellowBalance))", value: $model.apiYellowBalance, in: 0...1000).font(.caption)
+            Text("0 desliga a regra correspondente.").font(.caption2).foregroundColor(.secondary)
         }
         .padding(.leading, 12)
     }
@@ -284,14 +301,15 @@ struct PopoverView: View {
             TextField("Padrão do nome (ex.: consumption_*.md)", text: $model.consumptionPattern).textFieldStyle(.roundedBorder).font(.caption)
             Stepper("Desatualizado após \(Int(model.consumptionStaleHours)) h", value: $model.consumptionStaleHours, in: 1...48).font(.caption)
             Toggle("Calibrar custos pelo saldo", isOn: $model.calibrateByBalance).font(.caption)
-            Button("Abrir painel da API") { openWindow(id: "api"); NSApp.activate(ignoringOtherApps: true) }.controlSize(.small)
+            Stepper("Avisar sem arquivo do dia UTC após \(Int(model.consumptionMissingHours)) h", value: $model.consumptionMissingHours, in: 1...23).font(.caption)
         }
         .padding(.top, 2)
     }
 
     private func openLogin() { openWindow(id: "login"); NSApp.activate(ignoringOtherApps: true) }
 
-    private func footer(now: Date) -> some View {
+    /// Always visible: last update, refresh, extended panel, quit.
+    private func bottomBar(now: Date) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(model.state.updatedAt.map { "Atualizado \(Fmt.time($0, now: now))" } ?? "Sem atualização")
@@ -301,7 +319,17 @@ struct PopoverView: View {
                 Button("Atualizar") { model.refreshNow(manual: true) }.controlSize(.small).disabled(model.refreshing)
             }
             if let m = model.refreshMessage { Text(m).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true) }
-            Button("Abrir painel estendido") { openWindow(id: "extended"); NSApp.activate(ignoringOtherApps: true) }
+            HStack {
+                Button("Abrir painel estendido") { openWindow(id: "extended"); NSApp.activate(ignoringOtherApps: true) }
+                Spacer()
+                Button("Sair") { NSApp.terminate(nil) }.controlSize(.small)
+            }
+        }
+    }
+
+    /// Scrolls with the rest of the content.
+    private var settingsBlock: some View {
+        VStack(alignment: .leading, spacing: 6) {
             DisclosureGroup("Configurações", isExpanded: $showSettings) {
                 VStack(alignment: .leading, spacing: 6) {
                     Toggle("Fonte C: conta claude.ai (login neste app)", isOn: $model.sourceCEnabled).font(.caption).disabled(model.demoMode)
@@ -310,11 +338,14 @@ struct PopoverView: View {
                         urlField("URL de créditos (vazia = derivada da URL de uso)", $model.creditsURLText, required: false)
                         Button("Entrar / entrar de novo no claude.ai") { openLogin() }.controlSize(.small)
                     }
-                    Toggle("Fonte API Anthropic (créditos, login no Console)", isOn: $model.apiEnabled).font(.caption)
-                    if model.apiEnabled {
-                        apiSettings
+                    DisclosureGroup("API Anthropic", isExpanded: $showApiSettings) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Toggle("Fonte API Anthropic (créditos, login no Console)", isOn: $model.apiEnabled).font(.caption)
+                            if model.apiEnabled { apiSettings }
+                            consumptionSettings
+                        }
+                        .padding(.top, 4)
                     }
-                    consumptionSettings
                     Toggle("Modo demonstração (dados fictícios, sem rede)", isOn: $model.demoMode).font(.caption)
                     Toggle("Mostrar prefixo na barra de menu", isOn: $model.showPrefix).font(.caption)
                     if model.showPrefix {
@@ -323,9 +354,9 @@ struct PopoverView: View {
                         }.pickerStyle(.segmented).font(.caption).frame(width: 200)
                     }
                     Toggle("Mostrar saldo na barra", isOn: $model.showBalanceInBar).font(.caption)
-                    Stepper("Saldo amarelo abaixo de \(Int(model.creditsYellow))", value: $model.creditsYellow, in: 1...1000, step: 5)
+                    Stepper("Saldo Claude amarelo abaixo de \(Int(model.creditsYellow))", value: $model.creditsYellow, in: 1...1000, step: 5)
                         .font(.caption).onChange(of: model.creditsYellow) { _, v in if model.creditsRed > v { model.creditsRed = v } }
-                    Stepper("Saldo vermelho abaixo de \(Int(model.creditsRed))", value: $model.creditsRed, in: 0...1000, step: 5)
+                    Stepper("Saldo Claude vermelho abaixo de \(Int(model.creditsRed))", value: $model.creditsRed, in: 0...1000, step: 5)
                         .font(.caption).onChange(of: model.creditsRed) { _, v in if model.creditsYellow < v { model.creditsYellow = v } }
                     Toggle("Iniciar no login", isOn: Binding(get: { model.loginItemEnabled }, set: { model.toggleLoginItem($0) }))
                         .toggleStyle(.checkbox).font(.caption)
@@ -334,9 +365,13 @@ struct PopoverView: View {
                 .padding(.top, 4)
             }
             .font(.caption)
-            HStack { Spacer(); Button("Sair") { NSApp.terminate(nil) }.controlSize(.small) }
             if let n = model.notice { Text(n).font(.caption).foregroundColor(.red) }
             if let w = model.state.pricingWarning { Text(w).font(.caption).foregroundColor(.orange) }
         }
     }
+}
+
+private struct PopoverHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }

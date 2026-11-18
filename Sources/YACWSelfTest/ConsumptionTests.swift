@@ -67,16 +67,32 @@ extension SelfTest {
         let unk = tr2.update(entries: [ConsumptionFileEntry(name: "f.md", mtime: Date().addingTimeInterval(5))], read: { _ in Data(#"{"schema_version":9}"#.utf8) }, now: t0)
         check(unk.unknownFormat.count == 1 && unk.days.isEmpty, "consumption: unknown schema file is reported as formato desconhecido")
 
+        // --- missing file of the current UTC day -----------------------------------------------------------------------
+        var withFile = ConsumptionState(); withFile.availability = .ok; withFile.days = [day]       // day = 2026-11-17
+        let d17 = ConsumptionParser.day("2026-11-17")!
+        check(!withFile.missingTodayFile(now: d17.addingTimeInterval(5 * 3600), afterHours: 3), "consumption today: file of the day present = no warning")
+        let d18 = ConsumptionParser.day("2026-11-18")!
+        check(!withFile.missingTodayFile(now: d18.addingTimeInterval(2.9 * 3600), afterHours: 3), "consumption today: before the limit = no warning")
+        check(withFile.missingTodayFile(now: d18.addingTimeInterval(3.1 * 3600), afterHours: 3) && !withFile.missingTodayFile(now: d18.addingTimeInterval(3.1 * 3600), afterHours: 4),
+              "consumption today: files exist but none of today, past the (configurable) limit = attention")
+        var empty = ConsumptionState(); empty.availability = .noFiles
+        check(!empty.missingTodayFile(now: d18.addingTimeInterval(9 * 3600), afterHours: 3), "consumption today: empty folder keeps its own state")
+
         // --- price table and cost ----------------------------------------------------------------------------------
         let pricing = try ApiPricing.load()
-        check(!pricing.verified && pricing.models["claude-haiku-5-5"]?.assumedCacheRead == true && pricing.models["claude-haiku-5-5"]?.assumedCacheWrite == true
-              && pricing.models["claude-sonnet-5-5"]?.assumedCacheRead == false && near(pricing.models["claude-sonnet-5-5"]?.cacheWrite, 2.5), "api pricing: file loads, verified=false, Haiku cache prices assumed")
+        let sp = pricing.models["claude-sonnet-5-5"], hp = pricing.models["claude-haiku-5-5"]
+        check(!pricing.verified && near(sp?.input, 2.0) && near(sp?.output, 10.0) && near(sp?.cacheRead, 0.10) && near(sp?.cacheWrite, 2.5)
+              && near(hp?.input, 0.10) && near(hp?.output, 0.50) && near(hp?.cacheRead, 0.01) && near(hp?.cacheWrite, 0.125), "api pricing: new price table (Sonnet cache read 0.10), verified=false")
+        check(hp?.assumedCacheRead == false && hp?.assumedCacheWrite == false && pricing.source.contains("aipricing.guru") && pricing.limitations.contains("0.625"), "api pricing: Haiku cache no longer assumed; source and long-prompt tier recorded")
         let sonnet = day.rows.first { $0.model == "claude-sonnet-5-5" }!
-        let sonnetExpected: Double = (13513.0 * 2.0 + 10172.0 * 10.0 + 663093.0 * 0.2 + 212180.0 * 2.5) / 1e6
+        let sonnetExpected: Double = (13513.0 * 2.0 + 10172.0 * 10.0 + 663093.0 * 0.1 + 212180.0 * 2.5) / 1e6
         check(near(pricing.cost(sonnet)?.usd, sonnetExpected) && pricing.cost(sonnet)?.assumed == false, "api cost: Sonnet = tokens × price per 1M")
         let haiku = day.rows.first { $0.agent == "claudim" && $0.model == "claude-haiku-5-5" }!
         let haikuExpected: Double = (1728.0 * 0.1 + 3859.0 * 0.5 + 40656.0 * 0.01 + 45780.0 * 0.125) / 1e6
-        check(near(pricing.cost(haiku)?.usd, haikuExpected) && pricing.cost(haiku)?.assumed == true, "api cost: Haiku with cache uses the assumed prices and is flagged")
+        check(near(pricing.cost(haiku)?.usd, haikuExpected) && pricing.cost(haiku)?.assumed == false, "api cost: Haiku with cache uses the table prices, not flagged")
+        let assumedTable = try ApiPricing.decode(Data(#"{"models":{"claude-x":{"input":1,"output":1,"cache_read":1,"cache_write":1,"assumed":{"cache_read":true}}}}"#.utf8))
+        check(assumedTable.cost(ConsumptionRow(agent: "a", model: "claude-x", cacheRead: 10))?.assumed == true && assumedTable.cost(ConsumptionRow(agent: "a", model: "claude-x", input: 10))?.assumed == false,
+              "api cost: the assumed flag still works for a field marked assumed")
         check(pricing.cost(ConsumptionRow(agent: "a", model: "claude-haiku-5-5", input: 1000, output: 1000))?.assumed == false, "api cost: no assumed price applied = no flag")
         check(pricing.cost(ConsumptionRow(agent: "a", model: "claude-unknown-9", input: 1000)) == nil, "api cost: unknown model has no price (never guessed)")
 
@@ -84,7 +100,7 @@ extension SelfTest {
         let unknownDay = ConsumptionDay(dateUTC: "2026-11-16", generatedAt: nil, status: nil, rows: [ConsumptionRow(agent: "zed", model: "claude-unknown-9", input: 500, output: 5)])
         let rep = ConsumptionReport.period(days: [day, unknownDay], pricing: pricing)
         let shares = rep.lines.compactMap(\.share).reduce(0, +)
-        check(near(shares, 1.0, 1e-9) && rep.hasUnpriced && rep.anyAssumed && rep.lines.last?.cost == nil && rep.lines.first?.model == "claude-sonnet-5-5" && rep.lines.first?.agent == "claudim",
+        check(near(shares, 1.0, 1e-9) && rep.hasUnpriced && !rep.anyAssumed && rep.lines.last?.cost == nil && rep.lines.first?.model == "claude-haiku-5-5" && rep.lines.first?.agent == "jarvis",
               "api report: shares add to 100% of priced cost; unpriced model listed with tokens only; sorted by cost")
         let jarvis = rep.agents.first { $0.agent == "jarvis" }
         check(near(jarvis?.cacheHitRate, 7_986_376.0 / Double(48128 + 7_986_376 + 5_322_447), 1e-12), "api report: cache hit rate = cache_read / (input + cache_read + cache_write)")

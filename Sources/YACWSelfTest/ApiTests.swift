@@ -125,6 +125,24 @@ extension SelfTest {
         check(v(6, pin: .claude) == .claude && v(0, pin: .api) == .api, "bar: pin fixes one view")
         check(v(6, avail: false) == .claude && v(0, avail: true, alert: true) == .api && v(0, pin: .claude, alert: true) == .claude, "bar: no API data = Claude view; alert pins API in auto mode only")
         check(ApiBar.alert(rep, days: 20, balance: 0) && !ApiBar.alert(rep, days: 3, balance: 5) && ApiBar.alert(rep, days: 3, balance: 20) && !ApiBar.alert(rep, days: 0, balance: 0), "bar alert: forecast under N days or balance under limit; 0 disables")
+        // --- tone and menu bar prefix --------------------------------------------------------------------------------
+        let lim = ApiToneLimits()
+        func rp(_ bal: Int, days: Double?) -> ApiReport { var x = ApiReport(latest: snap(0, bal)); x.daysLeft = days; return x }
+        check(ApiBar.tone(rp(2000, days: 20), stale: false, limits: lim) == .ok, "tone: healthy = ok")
+        check(ApiBar.tone(rp(2000, days: 5), stale: false, limits: lim) == .attention && ApiBar.tone(rp(800, days: 20), stale: false, limits: lim) == .attention, "tone: forecast < 7 d or balance < 10 = attention")
+        check(ApiBar.tone(rp(2000, days: 2), stale: false, limits: lim) == .critical && ApiBar.tone(rp(400, days: 20), stale: false, limits: lim) == .critical, "tone: forecast < 3 d or balance < 5 = critical")
+        check(ApiBar.tone(rp(2000, days: 2), stale: false, limits: ApiToneLimits(criticalDays: 0)) == .attention
+              && ApiBar.tone(rp(400, days: 20), stale: false, limits: ApiToneLimits(criticalBalance: 0)) == .attention, "tone: a critical limit of 0 disables that rule")
+        check(ApiBar.tone(rp(2000, days: 20), stale: true, limits: lim) == .neutral && ApiBar.tone(rp(100, days: 1), stale: true, limits: lim) == .neutral, "tone: stale balance / failed read = neutral, never green")
+        check(ApiBar.tone(rp(2000, days: nil), stale: false, limits: lim) == .neutral && ApiBar.tone(flat, stale: false, limits: lim) == .neutral && ApiBar.tone(ApiReport(), stale: false, limits: lim) == .neutral,
+              "tone: insufficient data / no consumption / no data = neutral")
+        check(ApiBar.prefix(view: .api, showPrefix: true, claudeName: "YACW") == "API " && ApiBar.prefix(view: .claude, showPrefix: true, claudeName: "YACW") == "YACW "
+              && ApiBar.prefix(view: .claude, showPrefix: true, claudeName: "Claude") == "Claude " && ApiBar.prefix(view: .api, showPrefix: false, claudeName: "Claude") == ""
+              && ApiBar.prefix(view: .claude, showPrefix: false, claudeName: "Claude") == "", "bar prefix: API view always \"API\", Claude view keeps its name, hidden when off")
+        var seven = ApiReport(latest: snap(0, 1200)); seven.daysLeft = 7.2
+        let withP = ApiBar.apiParts(seven, stale: false, tone: .ok, showPrefix: true), noP = ApiBar.apiParts(seven, stale: false, tone: .ok, showPrefix: false)
+        check(nbsp(withP.map(\.text).joined()) == "API US$ 12,00 · ~7d" && withP[0].tone == nil && withP[1].tone == .ok && nbsp(noP.map(\.text).joined()) == "US$ 12,00 · ~7d" && noP.count == 1,
+              "bar parts: API view with and without prefix")
         var eight = ApiReport(latest: snap(0, 1337)); eight.daysLeft = 8.2
         check(nbsp(ApiBar.text(eight, stale: false)) == "US$ 13,37 · ~8d", "bar text: \"US$ 13,37 · ~8d\"")
         check(ApiBar.text(flat, stale: true).hasSuffix("· — ⚠") && nbsp(ApiBar.text(ApiReport(latest: snap(0, 1337)), stale: false)) == "US$ 13,37", "bar text: no consumption, stale marker, no suffix without forecast")
