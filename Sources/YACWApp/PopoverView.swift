@@ -36,7 +36,7 @@ struct PopoverView: View {
                 }
                 creditsBlock(now: ctx.date)
                 if model.apiEnabled { apiSummary }
-                if let h = model.dashboard.cacheHitRate { row("Acerto de cache", Fmt.percent(h * 100)) }
+                if let h = model.dashboard.cacheHitRate { row("Acerto de cache (logs locais)", Fmt.percent(h * 100)) }
                 row("Fora deste Mac (24h)", offMacText)
                     .help("Heurística: salto de % maior que o custo local explica. Só com a fonte C, que vê o uso da conta toda.")
                 Divider()
@@ -53,7 +53,7 @@ struct PopoverView: View {
             .padding(14)
             .frame(width: 350)
         }
-        .onAppear { model.setPopoverOpen(true) }
+        .onAppear { model.setPopoverOpen(true); showApiSettings = model.apiOrgId.trimmingCharacters(in: .whitespaces).isEmpty }
         .onDisappear { model.setPopoverOpen(false) }
     }
 

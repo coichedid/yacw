@@ -5,6 +5,8 @@ import Foundation
 public struct ApiPricing: Sendable {
     public struct ModelPrice: Sendable {
         public var input, output, cacheRead, cacheWrite: Double      // USD per 1M tokens
+        /// Prompt size above which the model has a pricier tier (nil = no size-based tier). Only an indication: never applied.
+        public var tierPromptThreshold: Int?
         public var assumedCacheRead = false, assumedCacheWrite = false, assumedInput = false, assumedOutput = false
         public init(input: Double, output: Double, cacheRead: Double, cacheWrite: Double) {
             self.input = input; self.output = output; self.cacheRead = cacheRead; self.cacheWrite = cacheWrite
@@ -36,6 +38,7 @@ public struct ApiPricing: Sendable {
             guard let d = v as? [String: Any], let i = (d["input"] as? NSNumber)?.doubleValue, let out = (d["output"] as? NSNumber)?.doubleValue,
                   let cr = (d["cache_read"] as? NSNumber)?.doubleValue, let cw = (d["cache_write"] as? NSNumber)?.doubleValue else { continue }
             var m = ModelPrice(input: i, output: out, cacheRead: cr, cacheWrite: cw)
+            m.tierPromptThreshold = (d["tier_prompt_threshold_tokens"] as? NSNumber)?.intValue
             let a = d["assumed"] as? [String: Any] ?? [:]
             m.assumedInput = a["input"] as? Bool ?? false; m.assumedOutput = a["output"] as? Bool ?? false
             m.assumedCacheRead = a["cache_read"] as? Bool ?? false; m.assumedCacheWrite = a["cache_write"] as? Bool ?? false
@@ -65,6 +68,10 @@ public struct ConsumptionLine: Equatable, Sendable {
     public var agent, model: String
     public var messages, input, output, cacheRead, cacheWrite: Int
     public var cost: ApiPricing.Cost?
+    /// (input + cache read + cache write) / messages; nil when there are no messages.
+    public var avgPrompt: Double?
+    /// avgPrompt is above the model's tier threshold: the estimate may be too low (tier not applied).
+    public var promptTierWarning = false
     /// Share of the period's priced cost (nil when this line has no price or the total is 0).
     public var share: Double?
 }
@@ -88,6 +95,10 @@ public struct PeriodReport: Equatable, Sendable {
     /// Some line has tokens but no price (unknown model): the total cost is then a floor.
     public var hasUnpriced = false
     public var scale: Double = 1
+    public var totalMessages = 0
+    /// Message-weighted average prompt over all lines; nil without messages.
+    public var totalAvgPrompt: Double?
+    public var anyPromptTierWarning: Bool { lines.contains { $0.promptTierWarning } }
 }
 
 public struct CalibrationPoint: Equatable, Sendable {
@@ -103,6 +114,17 @@ public enum ConsumptionReport {
         return d > 0 ? Double(cacheRead) / Double(d) : nil
     }
 
+    /// (input + cache read + cache write) / messages; nil for zero messages (no division by zero).
+    public static func averagePrompt(input: Int, cacheRead: Int, cacheWrite: Int, messages: Int) -> Double? {
+        messages > 0 ? Double(input + cacheRead + cacheWrite) / Double(messages) : nil
+    }
+
+    /// True when the average prompt exceeds the threshold of a model that has a size-based price tier. Indication only.
+    public static func promptTierWarning(avgPrompt: Double?, model: String, pricing: ApiPricing) -> Bool {
+        guard let a = avgPrompt, let t = pricing.models[model]?.tierPromptThreshold else { return false }
+        return a > Double(t)
+    }
+
     /// Aggregates the given days by (agent, model). `scale` multiplies every cost (calibration against the balance; 1 = off).
     public static func period(days: [ConsumptionDay], pricing: ApiPricing, scale: Double = 1) -> PeriodReport {
         var rep = PeriodReport(); rep.dates = days.map(\.dateUTC); rep.scale = scale
@@ -115,9 +137,14 @@ public enum ConsumptionReport {
         } }
         var lines = agg.values.map { r -> ConsumptionLine in
             var c = pricing.cost(r); c?.usd *= scale
+let avg = averagePrompt(input: r.input, cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, messages: r.messages)
             return ConsumptionLine(agent: r.agent, model: r.model, messages: r.messages, input: r.input, output: r.output,
-                                   cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cost: c, share: nil)
+                                   cacheRead: r.cacheRead, cacheWrite: r.cacheWrite, cost: c,
+                                   avgPrompt: avg, promptTierWarning: promptTierWarning(avgPrompt: avg, model: r.model, pricing: pricing), share: nil)
         }
+        rep.totalMessages = lines.reduce(0) { $0 + $1.messages }
+        rep.totalAvgPrompt = averagePrompt(input: lines.reduce(0) { $0 + $1.input }, cacheRead: lines.reduce(0) { $0 + $1.cacheRead },
+                                           cacheWrite: lines.reduce(0) { $0 + $1.cacheWrite }, messages: rep.totalMessages)
         rep.totalCost = lines.compactMap { $0.cost?.usd }.reduce(0, +)
         rep.anyAssumed = lines.contains { $0.cost?.assumed == true }
         rep.hasUnpriced = lines.contains { $0.cost == nil }

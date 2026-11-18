@@ -25,6 +25,7 @@ struct ConsumptionSection: View {
                 let rep = ConsumptionReport.period(days: days, pricing: model.apiPricing, scale: model.costScale)
                 dayHeader(latest, count: days.count)
                 table(rep)
+                if rep.anyPromptTierWarning { Text("⚠ " + Self.tierHint).font(.caption2).foregroundColor(.orange) }
                 cacheBlock(rep)
                 calibrationBlock
                 Text("Custo estimado (tokens × preços de fontes secundárias, não verificados). † = inclui preço marcado como assumido. Acima de 100 mil tokens de prompt o Haiku tem faixa mais cara que o arquivo não permite aplicar: a estimativa pode subestimar. Modelo sem preço mostra só tokens.")
@@ -75,22 +76,26 @@ struct ConsumptionSection: View {
         Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 3) {
             GridRow {
                 Text("Agente").gridColumnAlignment(.leading); Text("Modelo").gridColumnAlignment(.leading)
-                Text("Entrada"); Text("Saída"); Text("Cache leit."); Text("Cache escr."); Text("Custo est."); Text("%")
+                Text("Msgs"); Text("Prompt médio"); Text("Entrada"); Text("Saída"); Text("Cache leit."); Text("Cache escr."); Text("Custo est."); Text("%")
             }.font(.caption.weight(.semibold)).foregroundColor(.secondary)
-            Divider().gridCellColumns(8)
+            Divider().gridCellColumns(10)
             ForEach(Array(rep.lines.enumerated()), id: \.offset) { _, l in
                 GridRow {
                     Text(l.agent).gridColumnAlignment(.leading)
                     Text(Fmt.shortModel(l.model)).gridColumnAlignment(.leading)
+                    Text("\(l.messages)")
+                    Text(l.avgPrompt.map { Fmt.tokens(Int($0.rounded())) + (l.promptTierWarning ? " ⚠" : "") } ?? "—")
+                        .foregroundColor(l.promptTierWarning ? .orange : .primary).help(l.promptTierWarning ? Self.tierHint : "")
                     Text(Fmt.tokens(l.input)); Text(Fmt.tokens(l.output)); Text(Fmt.tokens(l.cacheRead)); Text(Fmt.tokens(l.cacheWrite))
                     Text(Fmt.estimate(l.cost))
                     Text(l.share.map { Fmt.percent($0 * 100) } ?? "—")
                 }.font(.caption.monospacedDigit())
             }
             if !rep.lines.isEmpty {
-                Divider().gridCellColumns(8)
+                Divider().gridCellColumns(10)
                 GridRow {
                     Text("Total").gridColumnAlignment(.leading); Text("")
+                    Text("\(rep.totalMessages)"); Text(rep.totalAvgPrompt.map { Fmt.tokens(Int($0.rounded())) } ?? "—")
                     Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.input })); Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.output }))
                     Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.cacheRead })); Text(Fmt.tokens(rep.lines.reduce(0) { $0 + $1.cacheWrite }))
                     Text(Fmt.estimate(.init(usd: rep.totalCost, assumed: rep.anyAssumed)) + (rep.hasUnpriced ? " +" : ""))
@@ -100,6 +105,8 @@ struct ConsumptionSection: View {
         }
         .help(rep.hasUnpriced ? "\"+\": há modelos sem preço; o total cobre só os que têm preço." : "")
     }
+
+    static let tierHint = "média por chamada acima de 100 mil: o custo estimado pode estar subestimado (faixa mais cara do modelo não aplicada)"
 
     @ViewBuilder private func cacheBlock(_ rep: PeriodReport) -> some View {
         let parts = rep.agents.compactMap { a in a.cacheHitRate.map { "\(a.agent) \(Fmt.percent($0 * 100))" } }

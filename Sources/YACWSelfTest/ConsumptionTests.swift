@@ -107,6 +107,22 @@ extension SelfTest {
         check(rep.agents.first { $0.agent == "platform" }?.cacheHitRate == 0 && ConsumptionReport.cacheHitRate(input: 0, cacheRead: 0, cacheWrite: 0) == nil, "api report: zero reads = 0%, zero denominator = n/a")
         check(rep.agents.first { $0.agent == "zed" }?.cost == nil, "api report: agent with only unpriced models has no cost")
 
+        // --- messages and average prompt ---------------------------------------------------------------------------
+        let jl = rep.lines.first { $0.agent == "jarvis" }!
+        check(near(jl.avgPrompt, Double(48128 + 7_986_376 + 5_322_447) / 176.0) && jl.messages == 176, "api table: average prompt = (input + cache read + cache write) / messages")
+        check(rep.totalMessages == 12 + 36 + 176 + 1 && near(rep.totalAvgPrompt, Double(63662 + 8_690_125 + 5_600_876 + 500) / Double(12 + 36 + 176 + 1)), "api table: total = sum of messages of accepted rows, weighted average prompt")
+        check(ConsumptionReport.averagePrompt(input: 5, cacheRead: 5, cacheWrite: 5, messages: 0) == nil && rep.lines.first { $0.agent == "zed" }?.avgPrompt == nil, "api table: zero messages = no average (no division by zero)")
+        let big = ConsumptionRow(agent: "h", model: "claude-haiku-5-5", messages: 2, input: 1000, cacheRead: 500_000)
+        let bigLine = ConsumptionReport.period(days: [ConsumptionDay(dateUTC: "2026-11-17", generatedAt: nil, status: nil, rows: [big])], pricing: pricing).lines[0]
+        check(!jl.promptTierWarning && bigLine.promptTierWarning && near(bigLine.avgPrompt, 250_500), "api table: warning when the average passes the model's tier threshold (Haiku), not below")
+        let sonnetBig = ConsumptionRow(agent: "s", model: "claude-sonnet-5-5", messages: 1, input: 900_000)
+        check(!ConsumptionReport.period(days: [ConsumptionDay(dateUTC: "2026-11-17", generatedAt: nil, status: nil, rows: [sonnetBig])], pricing: pricing).lines[0].promptTierWarning
+              && pricing.models["claude-sonnet-5-5"]?.tierPromptThreshold == nil && pricing.models["claude-haiku-5-5"]?.tierPromptThreshold == 100_000,
+              "api table: no warning for a model without the tier field (Sonnet)")
+        let small = ConsumptionRow(agent: "h", model: "claude-haiku-5-5", messages: 10, input: 1000)
+        check(!ConsumptionReport.period(days: [ConsumptionDay(dateUTC: "2026-11-17", generatedAt: nil, status: nil, rows: [small])], pricing: pricing).lines[0].promptTierWarning
+              && near(pricing.cost(small)?.usd, 0.0001), "api table: no warning under the threshold; the cost calculation is unchanged")
+
         // --- calibration -------------------------------------------------------------------------------------------
         var closed = day; closed.status = "complete"; closed.dateUTC = "2026-11-16"
         let est = closed.rows.compactMap { pricing.cost($0)?.usd }.reduce(0, +)

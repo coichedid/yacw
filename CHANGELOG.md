@@ -6,6 +6,7 @@
 - Consumption by agent and model (opt-in): reads the OpenClaw daily consumption files from a user-chosen folder (read-only, pattern configurable), estimated cost with a separate price table (`pricing-api.json`, unverified, Sonnet cache read 0.10; Haiku cache prices from secondary sources, all unverified), cache hit rate per agent, informative calibration against the balance, `yacw-cli api-consumption`.
 
 - API view: menu bar prefix "API", tone colors (ok / attention / critical / neutral) with their own thresholds, "sem arquivo do dia UTC atual" warning, scrolling popover with a collapsed "API Anthropic" settings group.
+- "Por agente" table: new "Msgs" and "Prompt médio" columns (⚠ when the average prompt passes a model's size-based price tier; indication only, cost unchanged). Popover: "Acerto de cache (logs locais)"; the "API Anthropic" settings group opens expanded until the organization id is set.
 
 ## 0.1.0 — unreleased
 
