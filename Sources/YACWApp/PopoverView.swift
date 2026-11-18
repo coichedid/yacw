@@ -26,6 +26,7 @@ struct PopoverView: View {
                     estimateBlock(now: ctx.date)
                 }
                 creditsBlock(now: ctx.date)
+                if model.apiEnabled { apiSummary }
                 if let h = model.dashboard.cacheHitRate { row("Acerto de cache", Fmt.percent(h * 100)) }
                 row("Fora deste Mac (24h)", offMacText)
                     .help("Heurística: salto de % maior que o custo local explica. Só com a fonte C, que vê o uso da conta toda.")
@@ -61,6 +62,28 @@ struct PopoverView: View {
             } else if let f = model.credits.failure {
                 let since = model.credits.balance.map { " · desatualizado desde \(Fmt.time($0.fetchedAt, now: now))" } ?? ""
                 Text(creditsFailureText(f) + since).font(.caption).foregroundColor(.orange)
+            }
+        }
+    }
+
+    /// Compact API line; the full panel is its own window.
+    private var apiSummary: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("API Anthropic").font(.subheadline)
+                Spacer()
+                if let b = model.apiReport.balance, let c = model.apiReport.currency {
+                    Text(ApiBar.text(model.apiReport, stale: model.apiStale)).font(.subheadline.monospacedDigit().weight(.semibold))
+                        .foregroundColor(model.apiAlertActive ? .red : .primary).help(ApiFormat.money(b, code: c))
+                } else {
+                    Text("indisponível").font(.subheadline).foregroundColor(.secondary)
+                }
+            }
+            let (t, c) = ApiPanelText.state(model)
+            HStack {
+                Text(t).font(.caption).foregroundColor(c)
+                Spacer()
+                Button("Abrir painel da API") { openWindow(id: "api"); NSApp.activate(ignoringOtherApps: true) }.controlSize(.small)
             }
         }
     }
@@ -225,6 +248,31 @@ struct PopoverView: View {
         }
     }
 
+    /// Settings of the API source and of the menu bar alternation.
+    @ViewBuilder private var apiSettings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            TextField("ID da organização (Console)", text: $model.apiOrgId).textFieldStyle(.roundedBorder).font(.caption)
+            if !model.apiOrgId.isEmpty && !ApiEndpoint.isValidOrgId(model.apiOrgId) {
+                Text("ID inválido: só letras, números, - e _.").font(.caption2).foregroundColor(.red)
+            }
+            Button("Entrar no Console (platform.claude.com)") { openWindow(id: "login-api"); NSApp.activate(ignoringOtherApps: true) }.controlSize(.small)
+            Stepper("Ler o saldo a cada \(model.apiIntervalMin) min", value: $model.apiIntervalMin, in: 1...120).font(.caption)
+            Picker("Barra de menu", selection: $model.barPin) {
+                Text("Alternar").tag(BarPin.auto); Text("Claude").tag(BarPin.claude); Text("API").tag(BarPin.api)
+            }.pickerStyle(.segmented).font(.caption)
+            if model.barPin == .auto {
+                Stepper("Alternar a cada \(model.barRotationSeconds) s", value: $model.barRotationSeconds, in: 2...60).font(.caption)
+            }
+            Toggle("Alerta: fixar a barra na API", isOn: $model.apiAlertEnabled).font(.caption)
+            if model.apiAlertEnabled {
+                Stepper("…se a previsão for menor que \(Int(model.apiAlertDays)) dias", value: $model.apiAlertDays, in: 0...60).font(.caption)
+                Stepper("…ou o saldo menor que \(Int(model.apiAlertBalance))", value: $model.apiAlertBalance, in: 0...1000, step: 1).font(.caption)
+                Text("0 desliga a regra correspondente.").font(.caption2).foregroundColor(.secondary)
+            }
+        }
+        .padding(.leading, 12)
+    }
+
     private func openLogin() { openWindow(id: "login"); NSApp.activate(ignoringOtherApps: true) }
 
     private func footer(now: Date) -> some View {
@@ -245,6 +293,10 @@ struct PopoverView: View {
                         urlField("URL de uso (https://claude.ai/api/organizations/…/usage)", $model.usageURLText, required: true)
                         urlField("URL de créditos (vazia = derivada da URL de uso)", $model.creditsURLText, required: false)
                         Button("Entrar / entrar de novo no claude.ai") { openLogin() }.controlSize(.small)
+                    }
+                    Toggle("Fonte API Anthropic (créditos, login no Console)", isOn: $model.apiEnabled).font(.caption)
+                    if model.apiEnabled {
+                        apiSettings
                     }
                     Toggle("Modo demonstração (dados fictícios, sem rede)", isOn: $model.demoMode).font(.caption)
                     Toggle("Mostrar prefixo na barra de menu", isOn: $model.showPrefix).font(.caption)

@@ -4,6 +4,28 @@ import YACWSelfTest
 
 // Prints rankings from local Claude Code logs. Read-only. `yacw-cli selftest` runs the checks.
 if CommandLine.arguments.dropFirst().first == "selftest" { exit(try SelfTest.run()) }
+// Offline helper for the API source: `api-balance --file <response.json> [--snapshots <balance.jsonl>]`.
+// Decodes a saved response (e.g. docs/samples/anthropic-prepaid-credits.sanitized.json) and, optionally, analyses a snapshot file.
+if CommandLine.arguments.dropFirst().first == "api-balance" {
+    let args = CommandLine.arguments
+    func opt(_ n: String) -> String? { args.firstIndex(of: n).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+    if let f = opt("--file") {
+        do {
+            let r = try ApiBalanceDecoder.decode(try Data(contentsOf: URL(fileURLWithPath: f)))
+            print("saldo: \(ApiFormat.money(r.value, code: r.currency)) (\(r.amountMinor) / 10^\(r.exponent))")
+            print("tranches: \(r.tranches.count) · expira em: \(r.nextExpiresAt.map(ApiDates.format) ?? "—")")
+        } catch { print("erro: \(error)"); exit(1) }
+    }
+    if let f = opt("--snapshots") {
+        let snaps = ApiSnapshotStore(url: URL(fileURLWithPath: f)).load()
+        let rep = ApiAnalysis.report(snaps, now: Date())
+        print("snapshots: \(snaps.count) · recargas: \(rep.recharges.count) · estado: \(rep.condition)")
+        print("ritmo/dia: \(rep.ratePerDay.map { String(format: "%.4f", $0) } ?? "—") · base: \(rep.basis.map { "\($0)" } ?? "—") · dias restantes: \(rep.daysLeft.map { String(format: "%.1f", $0) } ?? "—")")
+        print("expira antes de acabar: \(rep.expiresBeforeDepletion)")
+    }
+    if opt("--file") == nil && opt("--snapshots") == nil { print("uso: yacw-cli api-balance --file <resposta.json> [--snapshots <balance.jsonl>]"); exit(2) }
+    exit(0)
+}
 let pricing = try PricingTable.load()
 let index = LogIndex()
 index.refresh()

@@ -39,6 +39,9 @@ enum Fmt {
         f.dateFormat = Calendar.current.isDate(d, inSameDayAs: now) ? "HH:mm" : "EEE dd/MM HH:mm"
         return f.string(from: d)
     }
+    static func date(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = ptBR; f.dateFormat = "dd/MM/yyyy"; return f.string(from: d)
+    }
     static func dateTime(_ d: Date) -> String {
         let f = DateFormatter(); f.locale = ptBR; f.dateFormat = "dd/MM/yy HH:mm"; return f.string(from: d)
     }

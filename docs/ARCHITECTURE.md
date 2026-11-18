@@ -11,7 +11,7 @@ macOS 14+ menu bar app (Swift 5.10, SwiftUI `MenuBarExtra`, SwiftPM, no dependen
 | `yacw-cli` | `selftest`, `projects`, `origins`, `status`, `compare`; prints rankings from local logs. |
 
 ## Data flow
-`LogIndex` (incremental reader, sources A) + providers (`UsageEndpointProvider` for C, `StatuslineProvider` for B) → `UpdateCoordinator` (backoff, caching, fallback, history, projections, alerts) → `MeterState` → `AppModel` → views. `CreditsService` handles the balance call separately. `Dashboard.make` precomputes everything the extended panel shows off the main thread.
+`LogIndex` (incremental reader, sources A) + providers (`UsageEndpointProvider` for C, `StatuslineProvider` for B) → `UpdateCoordinator` (backoff, caching, fallback, history, projections, alerts) → `MeterState` → `AppModel` → views. `CreditsService` handles the balance call separately. The API source (`ApiBalanceService` → `ApiSnapshotStore` JSONL → `ApiAnalysis`) is independent of the coordinator: pure functions turn the snapshots into an `ApiReport`, `ApiBar` decides the menu bar view. `Dashboard.make` precomputes everything the extended panel shows off the main thread.
 
 ```
 logs ──▶ LogIndex ─┐
@@ -30,4 +30,4 @@ WebView ─▶ C ──────┘        │
 `LimitWindow` is the 5h / 7-day rate-limit window; `WorkSession` is a Claude Code session. They are never both called "session".
 
 ## Constraints
-Read-only; no telemetry; network only to `claude.ai` and only with source C on; ≤ 1 remote call per 30 s per endpoint; idle CPU < 1 %, memory < 80 MB; UI in Brazilian Portuguese, code and comments in English; costs are estimates.
+Read-only; no telemetry; network only to `claude.ai` (source C) and `platform.claude.com` (API source), each only when turned on; ≤ 1 remote call per 30 s per endpoint; idle CPU < 1 %, memory < 80 MB; UI in Brazilian Portuguese, code and comments in English; costs are estimates.

@@ -59,3 +59,18 @@ public enum DemoData {
                       credits: CreditsState(balance: CreditBalance(currency: "USD", amount: 25.00, fetchedAt: now)))
     }
 }
+
+extension DemoData {
+    /// Synthetic balance history for the API source in demo mode: a recharge 5 days ago, then ~US$ 1.60/day.
+    public static func apiSnapshots(now: Date = Date()) -> [ApiSnapshot] {
+        var out: [ApiSnapshot] = []
+        let start = now.addingTimeInterval(-5 * 86400)
+        let sigs = ["2026-01-01T00:00:00Z|2000"]
+        for i in 0...40 {
+            let t = start.addingTimeInterval(Double(i) * 3 * 3600)
+            out.append(ApiSnapshot(ts: t, amountMinor: 2000 - i * 20, exponent: 2, currency: "USD", tranches: sigs,
+                                   nextExpiresAt: now.addingTimeInterval(300 * 86400)))
+        }
+        return out
+    }
+}

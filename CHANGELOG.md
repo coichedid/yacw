@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- API source (opt-in): prepaid credit balance from the Anthropic Console (`platform.claude.com`, undocumented endpoint), balance snapshots in `api/balance.jsonl` (90 days), recharge detection, 24 h / 7-day burn rate, days-to-zero forecast with expiry warning, "API" panel, menu bar alternation with alert pin, `yacw-cli api-balance`.
+
 ## 0.1.0 — unreleased
 
 First public version.

@@ -24,6 +24,17 @@ One line per decision, newest areas last. Personal numbers are intentionally abs
 - Chats / Projects on claude.ai and cloud scheduled tasks leave no local token log; they only appear as a percentage of the account window. The panel says "only sessions with a local log".
 - "Off-Mac activity" is a heuristic: consecutive source-C samples, %/US$ ratio calibrated by the median (≥ 10 calibration intervals); unavailable without source C.
 
+## API credits (source E)
+- The prepaid **balance is the only source of truth for money**. Spend and burn rate are derived from the app's own balance snapshots, never from a cost endpoint.
+- The Console Cost page (`/v1/organizations/analytics/cost`) was rejected: it requires a credential injected by the page itself, which the app must not read or reproduce. The official Cost API needs an Admin key, which an individual organization does not have.
+- Second domain, same mechanism: `ClaudeWebSession` became an instance per host (`claude.ai` for source C, `platform.claude.com` for the API source), both on the app's persistent `WKWebsiteDataStore`. Source C code paths are unchanged apart from the host being an instance property. A same-origin `fetch` needs its own origin, hence a second hidden WebView.
+- The organization id is typed in Settings (UserDefaults only), restricted to `[A-Za-z0-9_-]`, 1–64 chars, so it cannot alter host or path; it is never logged, written to snapshots or committed. Log lines carry only a label and the HTTP status.
+- Balance = `balance.credits.amount_minor / 10^exponent`, falling back to `amount` (exponent 2). The one-cent difference between `amount` and the tranche in the sample is tolerated by always taking the balance field.
+- Snapshot file keeps `next_expires_at` besides the fields requested, so the expiry warning survives restarts. Retention 90 days, cleaned at app open; the file is created only when the source is on.
+- Recharge detection: balance rise **or** a new tranche signature (`granted_at|granted_amount_minor_units`; no id). A new signature after an empty one (older snapshot without tranches) also counts, which only shortens the segment (conservative). Spend/pace shown refer to the current segment.
+- Menu bar alternation uses wall-clock slots (`floor(now / interval)` parity), so it is a pure function. The alert (forecast below N days or balance below a limit; 0 disables a rule) pins the API view in *auto* mode; an explicit pin chosen by the user always wins. With the source off nothing runs: no timer, no network, no file access.
+- Failures never zero the balance: the last known value stays, marked stale (`⚠` in the bar, "desatualizado desde HH:MM" in the panel).
+
 ## Projection and alerts
 - 5h window: pace averaged over the last 30 min of samples (window younger than 30 min: average since the start); hidden before 15 min of window; orange only when exhaustion falls before the reset **and** usage is above 20 %, otherwise the pace is shown in gray.
 - 7-day window: pace averaged over 24 h (or since the reset if younger); hidden before 12 h of window; alert only if exhaustion falls before the reset.

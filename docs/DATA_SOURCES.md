@@ -7,6 +7,7 @@ None of these is an official, documented API except where stated. Each can chang
 | A | Claude Code / Cowork JSONL logs | sessions, tokens, models, cost estimate, projects, heat map | read access to the log folders | undocumented format |
 | B | Claude Code `statusLine` | % and reset of the 5h and 7-day windows | `scripts/statusline-writer.py` installed | only updates while Claude Code responds on this Mac |
 | C | Account endpoints on `claude.ai` (opt-in) | exact %, resets for the whole account, spend, prepaid balance, weekly share by product | login in the app + the endpoint URLs pasted in Settings | undocumented, can change or be restricted |
+| E | Anthropic Console credits, `platform.claude.com` (opt-in) | prepaid API credit balance, burn rate and days-to-zero from the app's own balance snapshots | separate login in the app + organization id typed in Settings | undocumented, can change or be restricted |
 | D | Local estimate | estimated reset time of the current 5h window | A | no percentage |
 
 ## A — local logs
@@ -28,6 +29,19 @@ Two JSON calls on `https://claude.ai/api/organizations/<org-id>/…` (shape obse
 Synthetic samples with the same shape: `docs/samples/*.example.json`. How to get the URLs: README, "Configuring source C". Requests run as same-origin `fetch` inside the app's WebView, at most one per 30 s per endpoint.
 
 Fragilities: endpoints are undocumented and may change, be rate limited or restricted; a login session can expire (HTTP 401/403 → "sessão expirada"); the period of `spend.used` and the meaning of `seven_day_breakdown.percent` are not confirmed.
+
+## E — API credits (Anthropic Console, opt-in)
+One call, same-origin `fetch` inside a second hidden WebView whose origin is `https://platform.claude.com` (same persistent data store as source C; the login is separate because the site is a different origin):
+
+- `GET https://platform.claude.com/api/organizations/<org-id>/prepaid/credits` — confirmed by one sanitized sample, `docs/samples/anthropic-prepaid-credits.sanitized.json` (shape of the claude.ai credits call, different fields filled). Used: `balance.credits {amount_minor, exponent}` (official app balance = `amount_minor / 10^exponent`); fallback `amount` with exponent 2 when `balance.credits` is absent or malformed; `currency`; `tranches[] {granted_at, granted_amount_minor_units}` (only to detect recharges, the tranche `id` is never kept); `next_expires_at`. Everything else is ignored; null / missing optional fields are tolerated. In the sample `amount` (1337) and the tranche's remaining amount (1336) differ by one cent: the balance is taken from `balance.credits`.
+- An unexpected response (not a JSON object, no balance, no currency) is reported as "endpoint mudou" and the last known balance is kept, marked stale. HTTP 401/403 = "sessão expirada: Entrar".
+- Hypotheses (not confirmed by any sample): that a claude.ai login does *not* carry over to `platform.claude.com` (hence the separate login window, opened on the site root, no login path is assumed); that `promo_tranches` has the same shape as `tranches` (it is not read; a promo grant still shows up as a balance rise).
+- **Snapshots:** each good read appends one line to `~/Library/Application Support/YACW/api/balance.jsonl`: `ts` (UTC ISO 8601), `amount_minor`, `exponent`, `currency`, `tranches` (list of `granted_at|granted_amount_minor_units`), `next_expires_at`. No token, cookie, organization id or tranche id. Append-only; lines older than 90 days are removed when the app opens.
+- **Recharge:** the balance rises between two snapshots, or a tranche signature appears that the previous snapshot did not have, or the currency changes → a new segment starts. The pace never crosses a recharge. A tranche disappearing (expiry) is not a recharge.
+- **Pace:** in the current segment, `(first balance − last balance) / Δt` inside the 24 h and the 7-day window. Needs ≥ 2 snapshots at least 1 h apart, otherwise "dados insuficientes"; no drop = "sem consumo". The 7-day window is preferred when the 24 h window dropped less than US$ 0.03.
+- **Forecast:** balance / pace (24 h, or 7 days as above) = days to zero, with the estimated date. If `next_expires_at` falls before that date the panel says the credits expire before running out.
+- Read interval: default 5 min, minimum 1 min, never two calls less than 30 s apart.
+- Not used: the Console Cost page (`/v1/organizations/analytics/cost` needs a credential injected by the page), the official Cost API (needs an Admin key, unavailable for an individual organization), monthly spend caps.
 
 ## D — local estimate
 Start of the current 5h window = first local response after the previous window ended; end = start + 5 h. Shown only when no percentage source is available, and labelled as an estimate.

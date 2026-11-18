@@ -22,6 +22,7 @@ A macOS menu bar app that shows how much of your Claude usage limits you have us
 - Menu bar label such as `Claude S: 64% W: 23%`, colored by band (green < 70, yellow 70–89, red ≥ 90). The prefix can be "Claude" (default), "YACW" or hidden; the balance can be added.
 - Popover: 5h and 7-day `LimitWindow` with reset time and countdown, pace projection ("exhausts ~17:21" only when it is actually likely), prepaid credit balance with configurable yellow/red thresholds, weekly share by product, cache hit rate, source status.
 - Extended panel: rankings of Claude Code / Cowork sessions (cost, recency, active duration) with title, origin and project, daily cost chart, tokens by model and project, heat map, period and origin filters, an "off-Mac activity" heuristic.
+- API source (opt-in): prepaid API credit balance of the Anthropic Console, burn rate and days-to-zero forecast computed from the app's own balance snapshots; the menu bar can alternate between the Claude view and the API view (`US$ 13,37 · ~8d`).
 - Notifications at 50/75/90 % and when a window renews, CSV export, launch at login.
 - Demo mode with synthetic data for screenshots (`--demo`).
 
@@ -53,6 +54,13 @@ Works out of the box from local Claude Code logs (sessions, cost estimate). For 
 1. **Source B — statusLine (no login).** Install the tiny script in [scripts/README.md](scripts/README.md); percentages update whenever Claude Code responds on this Mac.
 2. **Source C — your account (opt-in, off by default).** Exact percentages for the whole account (chat, Cowork, other machines), spend and prepaid balance.
 
+3. **API source — Anthropic Console credits (opt-in, off by default).** Balance, burn rate and forecast for API credits (separate from your claude.ai plan).
+
+### Configuring the API source
+1. Settings > turn on "Fonte API Anthropic", click **Entrar no Console** and sign in to `platform.claude.com` in the app's own window (this login is separate from claude.ai).
+2. Type your organization id ("ID da organização"). It is stored only in this app's preferences; never paste it in public issues.
+3. Choose the read interval (default 5 min, minimum 1 min) and how the menu bar alternates (or pin one view). Details and caveats: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md).
+
 ### Configuring source C
 1. Settings (in the popover) > turn on "Fonte C" and click **Entrar** to sign in to claude.ai in the app's own window.
 2. In your browser, open `claude.ai/settings/usage`, open DevTools > Network > Fetch/XHR, reload, and copy the URL of the request ending in `/usage`. It has the form `https://claude.ai/api/organizations/<your-org-id>/usage`.
@@ -61,10 +69,11 @@ Works out of the box from local Claude Code logs (sessions, cost estimate). For 
 The URLs contain your organization id: they are stored only in this app's preferences, never bundled or committed. Don't paste them in public issues. The endpoints are undocumented and may change — see limitations.
 
 ## Privacy and security
-Read-only, no telemetry. The app never reads browser cookies, never asks for your password or an API key, and never writes a token or cookie anywhere: the login lives in the app's own WebView and requests run inside it. Network traffic exists only with source C on, and only to `claude.ai`. Full details: [SECURITY.md](SECURITY.md).
+Read-only, no telemetry. The app never reads browser cookies, never asks for your password or an API key, and never writes a token or cookie anywhere: the login lives in the app's own WebView and requests run inside it. Network traffic exists only for the sources you turn on: `claude.ai` (source C) and `platform.claude.com` (API source). Full details: [SECURITY.md](SECURITY.md).
 
 ## Known limitations
 - Rankings cover **only sessions with a local log** (Claude Code and Cowork on this Mac). claude.ai chats, Projects, cloud scheduled tasks and other machines leave no local log; they show up only as a percentage of the account window.
+- The API source reads an **undocumented** Console endpoint and derives the burn rate from its own balance snapshots (no official cost API is used); it needs a few hours of history before it can forecast.
 - Percentages from source C depend on **undocumented endpoints** that can change or be restricted at any time; the app then shows an "endpoint changed" state and falls back to source B.
 - **Costs are estimates** (tokens × public prices), typically a few percent below Claude Code's own accounting. On a subscription they are a relative ruler, not a bill.
 - Source B only updates while Claude Code is responding.

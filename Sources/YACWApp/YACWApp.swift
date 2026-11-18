@@ -29,5 +29,13 @@ struct YACWApp: App {
         Window("Entrar no claude.ai", id: "login") {
             LoginWindow(model: model)
         }
+
+        Window("Entrar no Console da Anthropic", id: "login-api") {
+            ApiLoginWindow(model: model)
+        }
+
+        Window("YACW — API", id: "api") {
+            ApiPanelView(model: model)
+        }
     }
 }

@@ -7,8 +7,12 @@ import YACWCore
 /// copies or logs a cookie or token. Only HTTP status codes are logged.
 @MainActor
 final class ClaudeWebSession: NSObject, WKNavigationDelegate {
-    static let shared = ClaudeWebSession()
-    nonisolated static let host = "claude.ai"
+    /// Source C (claude.ai).
+    static let shared = ClaudeWebSession(host: "claude.ai")
+    /// API source (platform.claude.com): a second hidden WebView with its own origin but the same persistent data store.
+    static let platform = ClaudeWebSession(host: ApiEndpoint.host)
+
+    let host: String
 
     private let webView: WKWebView
     private var waiters: [CheckedContinuation<Void, Error>] = []
@@ -28,7 +32,8 @@ final class ClaudeWebSession: NSObject, WKNavigationDelegate {
         return "Version/\(v) Safari/605.1.15"
     }
 
-    override init() {
+    init(host: String) {
+        self.host = host
         webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), configuration: Self.makeConfiguration())
         super.init()
         webView.navigationDelegate = self
@@ -43,8 +48,9 @@ final class ClaudeWebSession: NSObject, WKNavigationDelegate {
     }
 
     func fetchUsage(url: URL, label: String = "endpoint") async throws -> Data {
-        guard EndpointURL.validate(url.absoluteString) != nil else { throw ProviderError.endpointChanged("URL fora do formato esperado") }
-        if webView.url?.host != Self.host { try await loadOrigin() }
+        let valid = host == ApiEndpoint.host ? ApiEndpoint.validate(url) : EndpointURL.validate(url.absoluteString) != nil
+        guard valid, url.host == host else { throw ProviderError.endpointChanged("URL fora do formato esperado") }
+        if webView.url?.host != host { try await loadOrigin() }
         let result: Any?
         do {
             result = try await webView.callAsyncJavaScript(
@@ -90,7 +96,7 @@ final class ClaudeWebSession: NSObject, WKNavigationDelegate {
     private func loadOrigin() async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             waiters.append(c)
-            if waiters.count == 1 { webView.load(URLRequest(url: URL(string: "https://\(Self.host)/robots.txt")!, timeoutInterval: 20)) }
+            if waiters.count == 1 { webView.load(URLRequest(url: URL(string: "https://\(host)/robots.txt")!, timeoutInterval: 20)) }
         }
     }
     private func finish(_ error: Error?) {

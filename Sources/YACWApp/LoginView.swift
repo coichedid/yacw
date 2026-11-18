@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import YACWCore
 
 /// Login window for claude.ai. Uses the app's persistent WKWebsiteDataStore; nothing is read from other browsers.
 /// Google sign-in opens `accounts.google.com` in a popup (window.open) that talks back to claude.ai through
@@ -59,6 +60,7 @@ final class LoginCoordinator: NSObject, WKUIDelegate, WKNavigationDelegate, NSWi
 }
 
 struct LoginWebView: NSViewRepresentable {
+    var startURL = URL(string: "https://claude.ai/login")!
     func makeCoordinator() -> LoginCoordinator { LoginCoordinator() }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -66,7 +68,7 @@ struct LoginWebView: NSViewRepresentable {
         v.uiDelegate = context.coordinator
         v.navigationDelegate = context.coordinator
         v.customUserAgent = nil          // the user agent comes from applicationNameForUserAgent (installed Safari version)
-        v.load(URLRequest(url: URL(string: "https://claude.ai/login")!))
+        v.load(URLRequest(url: startURL))
         v.evaluateJavaScript("navigator.userAgent") { ua, _ in DebugLog.write("login user agent: \(ua as? String ?? "?")") }
         return v
     }
@@ -90,5 +92,27 @@ struct LoginWindow: View {
         }
         .frame(minWidth: 520, minHeight: 680)
         .onDisappear { model.sourceChanged() }   // runs for "Concluir" and for the window's close button
+    }
+}
+
+/// Login window for platform.claude.com (API source). Opens the site's root, not a guessed login path: the site redirects
+/// to its own sign-in when there is no session. Same persistent data store as the claude.ai login.
+struct ApiLoginWindow: View {
+    @ObservedObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Entre no Console da Anthropic (platform.claude.com). O login fica só neste app; depois clique em Concluir.")
+                    .font(.callout)
+                Spacer()
+                Button("Concluir") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
+            .padding(10)
+            Divider()
+            LoginWebView(startURL: URL(string: "https://\(ApiEndpoint.host)/")!)
+        }
+        .frame(minWidth: 520, minHeight: 680)
+        .onDisappear { model.apiSourceChanged() }
     }
 }

@@ -33,6 +33,32 @@ final class AppModel: ObservableObject {
     @Published var creditsRed: Double { didSet { UserDefaults.standard.set(creditsRed, forKey: "creditsRed") } }
     @Published var period: DashboardPeriod { didSet { UserDefaults.standard.set(period.rawValue, forKey: "period"); recomputeDashboard() } }
 
+    // MARK: API Anthropic source (credit balance from platform.claude.com; off by default)
+    @Published var apiEnabled: Bool { didSet { UserDefaults.standard.set(apiEnabled, forKey: "apiEnabled"); applyApi() } }
+    /// Organization id typed by the user (UserDefaults only; never logged or written to the snapshot file).
+    @Published var apiOrgId: String { didSet { UserDefaults.standard.set(apiOrgId, forKey: "apiOrgId") } }
+    /// Read interval in minutes (default 5, minimum 1).
+    @Published var apiIntervalMin: Int {
+        didSet {
+            let c = max(1, apiIntervalMin); if c != apiIntervalMin { apiIntervalMin = c; return }
+            UserDefaults.standard.set(c, forKey: "apiIntervalMin")
+            Task { await apiServiceIfNeeded()?.setInterval(Double(c) * 60) }
+        }
+    }
+    /// Seconds each view stays in the menu bar while alternating (default 6).
+    @Published var barRotationSeconds: Int {
+        didSet { UserDefaults.standard.set(barRotationSeconds, forKey: "barRotationSeconds"); updateBarView() }
+    }
+    @Published var barPin: BarPin { didSet { UserDefaults.standard.set(barPin.rawValue, forKey: "barPin"); restartRotation(); updateBarView() } }
+    @Published var apiAlertEnabled: Bool { didSet { UserDefaults.standard.set(apiAlertEnabled, forKey: "apiAlertEnabled"); updateBarView() } }
+    @Published var apiAlertDays: Double { didSet { UserDefaults.standard.set(apiAlertDays, forKey: "apiAlertDays"); updateBarView() } }
+    @Published var apiAlertBalance: Double { didSet { UserDefaults.standard.set(apiAlertBalance, forKey: "apiAlertBalance"); updateBarView() } }
+    @Published var apiState = ApiServiceState()
+    @Published var apiReport = ApiReport()
+    @Published var barView: BarView = .claude
+    private var apiService: ApiBalanceService?
+    private var rotationTask: Task<Void, Never>?
+
     private let coordinator: UpdateCoordinator
     private let endpoint: UsageEndpointProvider
     private let creditsService: CreditsService
@@ -69,6 +95,15 @@ final class AppModel: ObservableObject {
         }
         credits = CreditsState(balance: lastBalance)
         period = DashboardPeriod(rawValue: UserDefaults.standard.string(forKey: "period") ?? "") ?? .days30
+        let u = UserDefaults.standard
+        apiEnabled = u.bool(forKey: "apiEnabled")                                         // off by default
+        apiOrgId = u.string(forKey: "apiOrgId") ?? ""
+        apiIntervalMin = max(1, u.object(forKey: "apiIntervalMin") as? Int ?? 5)
+        barRotationSeconds = max(2, u.object(forKey: "barRotationSeconds") as? Int ?? 6)
+        barPin = u.string(forKey: "barPin").flatMap(BarPin.init(rawValue:)) ?? .auto
+        apiAlertEnabled = u.object(forKey: "apiAlertEnabled") as? Bool ?? true
+        apiAlertDays = u.object(forKey: "apiAlertDays") as? Double ?? 3
+        apiAlertBalance = u.object(forKey: "apiAlertBalance") as? Double ?? 5
 
         // Source C: opt-in. The transport runs a same-origin fetch inside the app's WKWebView (see WebSession).
         endpoint = UsageEndpointProvider(isEnabled: false) {
@@ -86,6 +121,7 @@ final class AppModel: ObservableObject {
         loginItemEnabled = SMAppService.mainApp.status == .enabled
         Notifier.requestAuthorization()
         if demoMode { loadDemo() } else { startPolling() }
+        applyApi()
     }
 
     private func startPolling() {
@@ -96,6 +132,7 @@ final class AppModel: ObservableObject {
                 let dash = await Task.detached { Dashboard.make(state: st, history: hist, pricing: pr, period: p, origin: o) }.value
                 model.state = st; model.dashboard = dash
                 await model.updateCredits(force: false)
+                await model.updateApi(force: false)
             }
         }
     }
@@ -106,6 +143,7 @@ final class AppModel: ObservableObject {
         let d = DemoData.make(pricing: pricing)
         demoMeta = d.meta
         state = d.state; credits = d.credits
+        if apiEnabled { loadApiDemo() }
         dashboard = Dashboard.make(state: d.state, history: nil, pricing: pricing, period: period, origin: originFilter, meta: d.meta)
     }
 
@@ -117,6 +155,81 @@ final class AppModel: ObservableObject {
             state = MeterState(); dashboard = Dashboard(); demoMeta = [:]
             credits = CreditsState(balance: storedBalance())
             startPolling()
+        }
+        applyApi()
+    }
+
+    // MARK: API source
+    /// Created only when the source is on and not in demo mode: nothing touches the support folder otherwise.
+    private func apiServiceIfNeeded() -> ApiBalanceService? {
+        guard apiEnabled, !demoMode else { return nil }
+        if apiService == nil {
+            apiService = ApiBalanceService(store: ApiSnapshotStore(), interval: Double(apiIntervalMin) * 60) {
+                guard let url = ApiEndpoint.creditsURL(orgId: UserDefaults.standard.string(forKey: "apiOrgId") ?? "") else {
+                    throw ProviderError.message("ID da organização não configurado (Configurações)")
+                }
+                return try await ClaudeWebSession.platform.fetchUsage(url: url, label: "api-credits")
+            }
+        }
+        return apiService
+    }
+
+    private func loadApiDemo() {
+        let st = ApiServiceState(snapshots: DemoData.apiSnapshots())
+        apiState = st; apiReport = ApiAnalysis.report(st.snapshots, now: Date()); updateBarView()
+    }
+
+    /// Source switched on/off (or demo toggled): start or stop everything that belongs to it.
+    private func applyApi() {
+        restartRotation()
+        guard apiEnabled else { apiState = ApiServiceState(); apiReport = ApiReport(); updateBarView(); return }
+        if demoMode { loadApiDemo(); return }
+        guard let svc = apiServiceIfNeeded() else { return }
+        Task { publishApi(await svc.state); await svc.reset(); await updateApi(force: true) }
+    }
+
+    /// After the Console login window closes.
+    func apiSourceChanged() {
+        guard apiEnabled, !demoMode, let svc = apiServiceIfNeeded() else { return }
+        Task { await svc.reset(); await updateApi(force: true) }
+    }
+
+    func updateApi(force: Bool) async {
+        guard let svc = apiServiceIfNeeded() else { return }
+        publishApi(await svc.refresh(force: force))
+    }
+
+    private func publishApi(_ st: ApiServiceState) {
+        apiState = st
+        apiReport = ApiAnalysis.report(st.snapshots, now: Date())
+        updateBarView()
+    }
+
+    /// The last known balance is kept after a failed read but flagged as stale.
+    var apiStale: Bool {
+        if demoMode { return false }
+        if apiState.failure != nil { return true }
+        guard let t = apiState.lastSuccess else { return false }
+        return Date().timeIntervalSince(t) > Double(apiIntervalMin) * 60 * 3
+    }
+
+    var apiAlertActive: Bool { apiEnabled && apiAlertEnabled && ApiBar.alert(apiReport, days: apiAlertDays, balance: apiAlertBalance) }
+
+    func updateBarView() {
+        let v = ApiBar.view(now: Date(), interval: Double(barRotationSeconds), pin: barPin,
+                            apiAvailable: apiEnabled && apiReport.balance != nil, alertActive: apiAlertActive)
+        if v != barView { barView = v }
+    }
+
+    /// One-second wake-ups, only while the API source is on and the bar alternates; nothing runs otherwise.
+    private func restartRotation() {
+        rotationTask?.cancel(); rotationTask = nil
+        guard apiEnabled, barPin == .auto else { return }
+        rotationTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.updateBarView()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
     }
 
@@ -173,7 +286,7 @@ final class AppModel: ObservableObject {
         Task.detached { [coordinator, history, pricing, model = self] in
             let p = await model.period, o = await model.originFilter
             let st = await coordinator.refresh(force: manual)
-            if manual { await model.updateCredits(force: true) }
+            if manual { await model.updateCredits(force: true); await model.updateApi(force: true) }
             let dash = Dashboard.make(state: st, history: history, pricing: pricing, period: p, origin: o)
             await MainActor.run {
                 model.state = st; model.dashboard = dash
@@ -224,6 +337,10 @@ final class AppModel: ObservableObject {
 
     /// Label for the menu bar: "S 42% · W 18%", or an estimate when no percentage exists.
     var labelParts: [(String, Color)] {
+        if apiEnabled, barView == .api, apiReport.balance != nil {
+            let c: Color = apiAlertActive ? .red : (apiStale ? .orange : .primary)
+            return [(ApiBar.text(apiReport, stale: apiStale), c)]
+        }
         let ns = state.snapshot?.notStarted ?? []
         let s = state.snapshot?.fiveHour ?? (ns.contains(.fiveHour) ? LimitWindow(kind: .fiveHour, usedPercent: 0, resetsAt: .distantFuture) : nil)
         let w = state.snapshot?.sevenDay ?? (ns.contains(.sevenDay) ? LimitWindow(kind: .sevenDay, usedPercent: 0, resetsAt: .distantFuture) : nil)
