@@ -46,7 +46,7 @@ One call, same-origin `fetch` inside a second hidden WebView whose origin is `ht
 - Not used: the Console Cost page (`/v1/organizations/analytics/cost` needs a credential injected by the page), the official Cost API (needs an Admin key, unavailable for an individual organization), monthly spend caps.
 
 ## F — consumption files (OpenClaw, local folder)
-Another system (OpenClaw, on another machine) writes one daily file and syncs it to a local folder (Obsidian Sync). YACW **only reads** it; exporting and transporting are out of scope and the app never writes to that folder. Folder and file-name pattern are Settings (no folder is built in; default pattern `consumption_*.md`). The extension is `.md` for Obsidian but the **content is JSON**: files are read by content, not by extension.
+Another system (OpenClaw, on another machine) writes one daily file and syncs it to a local folder (Obsidian Sync). YACW **only reads** it; the consumption reader never writes there (the separate, optional balance export may use the same folder only under a file name the consumption pattern does not match). Folder and file-name pattern are Settings (no folder is built in; default pattern `consumption_*.md`). The extension is `.md` for Obsidian but the **content is JSON**: files are read by content, not by extension.
 
 Format (`schema_version` 1; sample `docs/samples/openclaw-consumption.sanitized.json`): `generated_at`, `date_utc` (day in UTC), `status` (`"partial"` seen), `by_agent_model[] {agent, model, messages, input, output, cache_read, cache_write}`, `total`.
 
@@ -63,6 +63,17 @@ Estimated cost = tokens × `Sources/YACWCore/Resources/pricing-api.json` (separa
 "Msgs" is the `messages` of the accepted rows; "Prompt médio" = (input + cache read + cache write) / messages (message-weighted in totals, "—" with zero messages). A "⚠" marks an average above `tier_prompt_threshold_tokens` (100k for Haiku; Sonnet has no such field) in `pricing-api.json`; it turns the cost into a range (see above). The single-value estimate is never raised.
 
 Cache hit rate per agent = `cache_read / (input + cache_read + cache_write)`. Calibration (informative): for a closed UTC day with a complete (non-partial) file, all models priced, and balance snapshots spanning the whole day (30 min tolerance) with no recharge, `factor = measured balance drop / estimated cost`, shown as "estimativa ×1,12 = queda do saldo". It is applied to the costs only when "calibrar pelo saldo" is on (default off). When the day has a price range there is no single factor: the panel says whether the balance drop is below / within / above the estimated range, and the costs are left uncalibrated. The balance also drops from any other API use of the organization, so the factor is an upper-bound indicator, not a correction guaranteed to be exact.
+
+## Balance export (output, optional)
+Not a data source: a local file the app writes so another machine (via Obsidian Sync) can show the API balance. Built only from values the API source already has; no new endpoint, no network call. Settings: export folder (empty = off, never created) and file name (default `yacw_balance.md`, plain name ending in `.md`).
+
+Format (`schema_version` 1, JSON, sample `docs/samples/yacw-balance.example.md`):
+- `generated_at`: UTC ISO-8601 time of this write. `balance_read_at`: UTC time of the last **successful** read (the newest snapshot), or `null`.
+- `currency`: from the response (snapshot), or `null`. `balance`: last known balance in currency units (`amount_minor / 10^exponent`), or `null`; never 0 as a fallback.
+- `burn_per_day_24h` / `burn_per_day_7d`: currency units per day from the pace of the current segment (same computation as the panel); `0` when the balance did not drop in the window, `null` when not computable (fewer than 2 snapshots ≥ 1 h apart). `days_to_zero`: the panel's forecast (balance / pace, 24 h unless it dropped under 0.03, then 7 days), or `null`.
+- `state`: `ok` (read ok, forecast available) · `no_consumption` (read ok, no drop) · `insufficient_data` (read ok, no burn rate yet) · `awaiting_first_read` (source on, nothing read yet) · `stale` (no failure recorded, last read older than 3 read intervals) · `session_expired` · `endpoint_changed` · `offline` · `http_error` (other HTTP status) · `error` (anything else, e.g. organization id not set). A failure state keeps the last balance and its `balance_read_at`.
+
+Write rules: evaluated after every fetch attempt; written at once when balance, currency or state changed or an export setting changed (also the first time after launch), otherwise at most every 15 min. Atomic; a symlink or directory as target is refused; the folder is never created; an old exported file is never deleted or renamed. Nothing is written with the API source off or in demo mode. The last balance and its read time survive a restart because they come from `api/balance.jsonl`.
 
 ## D — local estimate
 Start of the current 5h window = first local response after the previous window ended; end = start + 5 h. Shown only when no percentage source is available, and labelled as an estimate.

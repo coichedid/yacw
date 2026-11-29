@@ -474,6 +474,7 @@ public enum SelfTest {
         check(credBack.failure == nil && credBack.balance?.fetchedAt == ct0.addingTimeInterval(400), "credits service: recovers after 5 min")
         try runApiChecks()
         try runConsumptionChecks()
+        try runApiExportChecks()
         print(failures == 0 ? "\nselftest: all passed" : "\nselftest: \(failures) FAILED")
         return failures == 0 ? 0 : 1
     }

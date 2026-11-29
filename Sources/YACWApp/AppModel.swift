@@ -63,8 +63,17 @@ final class AppModel: ObservableObject {
     @Published var barView: BarView = .claude
     // MARK: Consumption files (read-only local folder; Phase B)
     /// Folder chosen by the user (no default) and the file-name pattern; the app only reads from there.
-    @Published var consumptionDir: String { didSet { UserDefaults.standard.set(consumptionDir, forKey: "consumptionDir"); reconfigureConsumption() } }
-    @Published var consumptionPattern: String { didSet { UserDefaults.standard.set(consumptionPattern, forKey: "consumptionPattern"); reconfigureConsumption() } }
+    @Published var consumptionDir: String { didSet { UserDefaults.standard.set(consumptionDir, forKey: "consumptionDir"); reconfigureConsumption(); exportSettingsChanged() } }
+    @Published var consumptionPattern: String { didSet { UserDefaults.standard.set(consumptionPattern, forKey: "consumptionPattern"); reconfigureConsumption(); exportSettingsChanged() } }
+    // MARK: Balance export (OUTPUT: the only place the app writes outside its own support folder)
+    /// Folder chosen by the user; empty = export off (default). Never created by the app.
+    @Published var apiExportDir: String { didSet { UserDefaults.standard.set(apiExportDir, forKey: "apiExportDir"); exportSettingsChanged() } }
+    @Published var apiExportName: String { didSet { UserDefaults.standard.set(apiExportName, forKey: "apiExportName"); exportSettingsChanged() } }
+    /// Validation or write error, shown in the settings group (never contains a path).
+    @Published var apiExportError: String?
+    private var exportTracker = ApiExportTracker()
+    private var exportSettingsPending = false
+    private var exportDebounce: Task<Void, Never>?
     /// Hours after which a file that can still change (partial / current UTC day) is flagged "desatualizado".
     @Published var consumptionStaleHours: Double { didSet { UserDefaults.standard.set(consumptionStaleHours, forKey: "consumptionStaleHours") } }
     /// Off by default: multiplies the estimated costs by the latest balance-calibration factor.
@@ -127,6 +136,8 @@ final class AppModel: ObservableObject {
         consumptionMissingHours = u.object(forKey: "consumptionMissingHours") as? Double ?? 3
         consumptionDir = u.string(forKey: "consumptionDir") ?? ""
         consumptionPattern = u.string(forKey: "consumptionPattern") ?? "consumption_*.md"
+        apiExportDir = u.string(forKey: "apiExportDir") ?? ""
+        apiExportName = u.string(forKey: "apiExportName") ?? ApiExport.defaultFileName
         consumptionStaleHours = u.object(forKey: "consumptionStaleHours") as? Double ?? 2
         calibrateByBalance = u.bool(forKey: "calibrateByBalance")
         apiPricing = (try? ApiPricing.load()) ?? ApiPricing()
@@ -149,6 +160,8 @@ final class AppModel: ObservableObject {
         if demoMode { loadDemo() } else { startPolling() }
         applyApi()
         reconfigureConsumption()
+        // No export here: the first one runs after the first fetch attempt, when the stored snapshots are loaded
+        // (an empty state must never overwrite a good file after a restart).
     }
 
     private func startPolling() {
@@ -232,6 +245,43 @@ final class AppModel: ObservableObject {
         consumptionState = await consumptionService.refresh()
     }
 
+    // MARK: Balance export
+    /// Any export setting (or the consumption folder / pattern) changed: re-validate and write at once. Debounced so a folder
+    /// typed character by character never writes into half-typed paths.
+    private func exportSettingsChanged() {
+        exportSettingsPending = true
+        exportDebounce?.cancel()
+        exportDebounce = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { self?.exportBalance() }
+        }
+    }
+
+    /// Evaluated after every fetch attempt and after a settings change. Never throws, never logs a path: errors go to
+    /// `apiExportError`. Does nothing with the API source off or in demo mode (synthetic data never leaves the app).
+    func exportBalance() {
+        guard apiEnabled, !demoMode else { apiExportError = nil; return }
+        let dir = apiExportDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !dir.isEmpty else { apiExportError = nil; return }                      // empty folder = export off
+        if let issue = ApiExport.validate(fileName: apiExportName, exportDir: dir, consumptionDir: consumptionDir, consumptionPattern: consumptionPattern) {
+            apiExportError = issue.message; return
+        }
+        let now = Date()
+        let doc = ApiExportDocument.make(state: apiState, report: ApiAnalysis.report(apiState.snapshots, now: now),
+                                         staleAfter: Double(apiIntervalMin) * 60 * 3, now: now)
+        guard exportTracker.shouldWrite(doc, settingsChanged: exportSettingsPending, now: now) else { return }
+        if let err = ApiExport.write(doc.jsonData(), dir: dir, fileName: apiExportName) { apiExportError = err.message; return }
+        exportTracker.recordWrite(doc, at: now); exportSettingsPending = false; apiExportError = nil
+    }
+
+    func chooseExportFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false; panel.canCreateDirectories = false
+        panel.prompt = "Escolher"; panel.message = "Pasta onde o YACW ESCREVE o arquivo do saldo (saída)."
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let u = panel.url { apiExportDir = u.path }
+    }
+
     func chooseConsumptionFolder() {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
@@ -254,7 +304,7 @@ final class AppModel: ObservableObject {
     private func applyApi() {
         restartRotation()
         guard apiEnabled else {
-            apiState = ApiServiceState(); apiReport = ApiReport(); updateBarView()
+            apiState = ApiServiceState(); apiReport = ApiReport(); updateBarView(); apiExportError = nil
             if demoMode { consumptionState = ConsumptionState() }
             return
         }
@@ -272,6 +322,7 @@ final class AppModel: ObservableObject {
     func updateApi(force: Bool) async {
         guard let svc = apiServiceIfNeeded() else { return }
         publishApi(await svc.refresh(force: force))
+        exportBalance()
     }
 
     private func publishApi(_ st: ApiServiceState) {

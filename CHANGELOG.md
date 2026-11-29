@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Balance export (opt-in, off by default): writes the API balance, burn rates, days to zero and a stable `state` as a JSON `.md` file in a user-chosen folder (schema version 1, atomic, throttled to 15 min unless balance/state/settings change). Local file only; no new network calls. See SECURITY.md.
+
 - API source (opt-in): prepaid credit balance from the Anthropic Console (`platform.claude.com`, undocumented endpoint), balance snapshots in `api/balance.jsonl` (90 days), recharge detection, 24 h / 7-day burn rate, days-to-zero forecast with expiry warning, "API" panel, menu bar alternation with alert pin, `yacw-cli api-balance`.
 - Consumption by agent and model (opt-in): reads the OpenClaw daily consumption files from a user-chosen folder (read-only, pattern configurable), estimated cost with a separate price table (`pricing-api.json`, unverified, Sonnet cache read 0.10; Haiku cache prices from secondary sources, all unverified), cache hit rate per agent, informative calibration against the balance, `yacw-cli api-consumption`.
 

@@ -15,6 +15,6 @@ let package = Package(
         .target(name: "YACWSelfTest", dependencies: ["YACWCore"]),
         .executableTarget(name: "yacw-cli", dependencies: ["YACWCore", "YACWSelfTest"]),
         .executableTarget(name: "YACWApp", dependencies: ["YACWCore"]),
-        .testTarget(name: "YACWCoreTests", dependencies: ["YACWSelfTest"]),
+        .testTarget(name: "YACWCoreTests", dependencies: ["YACWCore", "YACWSelfTest"]),
     ]
 )

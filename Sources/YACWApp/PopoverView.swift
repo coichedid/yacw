@@ -306,6 +306,22 @@ struct PopoverView: View {
         .padding(.top, 2)
     }
 
+    /// OUTPUT: the only file the app writes outside its own folder. Same look as the consumption group.
+    @ViewBuilder private var exportSettings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("SAÍDA · Exportar saldo da API (o YACW escreve um arquivo)").font(.caption.weight(.semibold))
+            HStack {
+                TextField("Pasta de exportação (vazio = desligada)", text: $model.apiExportDir).textFieldStyle(.roundedBorder).font(.caption)
+                Button("Escolher…") { model.chooseExportFolder() }.controlSize(.small)
+            }
+            TextField("Nome do arquivo (padrão yacw_balance.md)", text: $model.apiExportName).textFieldStyle(.roundedBorder).font(.caption)
+            Text("JSON em arquivo .md, só saldo e previsão. Fica na sua pasta e pode ser sincronizado por ferramentas de terceiros (ex.: Obsidian Sync). O app não cria pastas e só grava com a fonte API ligada.")
+                .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let e = model.apiExportError { Text(e).font(.caption).foregroundColor(.red).fixedSize(horizontal: false, vertical: true) }
+        }
+        .padding(.top, 2)
+    }
+
     private func openLogin() { openWindow(id: "login"); NSApp.activate(ignoringOtherApps: true) }
 
     /// Always visible: last update, refresh, extended panel, quit.
@@ -343,6 +359,7 @@ struct PopoverView: View {
                             Toggle("Fonte API Anthropic (créditos, login no Console)", isOn: $model.apiEnabled).font(.caption)
                             if model.apiEnabled { apiSettings }
                             consumptionSettings
+                            exportSettings
                         }
                         .padding(.top, 4)
                     }
