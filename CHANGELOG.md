@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-11-29
 
 - Balance export (opt-in, off by default): writes the API balance, burn rates, days to zero and a stable `state` as a JSON `.md` file in a user-chosen folder (schema version 1, atomic, throttled to 15 min unless balance/state/settings change). Local file only; no new network calls. See SECURITY.md.
 
@@ -11,7 +11,7 @@
 - "Por agente": lines with the ⚠ (average prompt above the model's tier threshold) show a cost range (normal tier – long-prompt tier on every call); totals sum both bounds; calibration reports below/within/above the range.
 - "Por agente" table: new "Msgs" and "Prompt médio" columns (⚠ when the average prompt passes a model's size-based price tier; indication only, cost unchanged). Popover: "Acerto de cache (logs locais)"; the "API Anthropic" settings group opens expanded until the organization id is set.
 
-## 0.1.0 — unreleased
+## 0.1.0
 
 First public version.
 
